@@ -1,0 +1,48 @@
+# 币安API客户端
+python-binance==1.0.19
+binance-futures-connector==4.1.0
+ccxt==4.2.25
+
+# 数据处理
+pandas==2.1.4
+numpy==1.26.3
+
+# 技术指标库
+ta==0.11.0
+# TA-Lib 可选（需要先安装系统级ta-lib库）
+# 如果没有安装TA-Lib，系统会自动使用ta库作为替代
+# TA-Lib==0.4.28  # 取消注释以安装（需要先安装系统库）
+
+# 异步处理
+asyncio==3.4.3
+aiohttp==3.9.1
+websockets==12.0
+
+# 数据库和缓存
+redis==5.0.1
+pymongo==4.6.1
+
+# 报警通知
+python-telegram-bot==20.7
+requests==2.31.0
+
+# 数据可视化
+matplotlib==3.8.2
+seaborn==0.13.1
+plotly==5.18.0
+dash==2.14.2
+dash-bootstrap-components==1.5.0
+
+# Web框架
+flask==3.0.0
+flask-cors==4.0.0
+
+# 工具库
+PyYAML==6.0.1
+python-dotenv==1.0.0
+schedule==1.2.1
+colorlog==6.8.0
+
+# 机器学习（可选）
+scikit-learn==1.3.2
+

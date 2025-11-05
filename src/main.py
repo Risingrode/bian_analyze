@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+import logging.handlers
 import yaml
 import sys
 import os
@@ -18,6 +19,8 @@ from technical_analyzer import TechnicalAnalyzer
 from alert_system import AlertSystem
 from visualizer import Visualizer
 from dashboard import Dashboard
+from llm_client import LLMManager
+from symbols import list_spot_usdt_symbols, list_um_perpetual_symbols
 
 
 class BinanceAnalyzer:
@@ -51,9 +54,13 @@ class BinanceAnalyzer:
         self.technical_analyzer = TechnicalAnalyzer()
         self.alert_system = AlertSystem(self.config)
         self.visualizer = Visualizer()
+        self.llm = LLMManager(self.config)
         
         # 数据缓存
         self.data_cache = {}
+
+        # 计算监控交易对（现货USDT + 永续UM）
+        self._build_monitored_symbols()
         
         self.logger.info("币安分析器初始化完成！")
     
@@ -99,6 +106,33 @@ class BinanceAnalyzer:
         root_logger.setLevel(log_level)
         root_logger.addHandler(file_handler)
         root_logger.addHandler(console_handler)
+
+    def _build_monitored_symbols(self):
+        """根据配置构建需要监控的交易对列表"""
+        mon_cfg = self.config.get('monitoring', {})
+        auto_spot = bool(mon_cfg.get('auto_spot', True))
+        auto_futures = bool(mon_cfg.get('auto_futures', True))
+        top_n = mon_cfg.get('top_n_by_volume')  # 可选，限制数量
+
+        spot_symbols = mon_cfg.get('spot_symbols', [])
+        futures_symbols = mon_cfg.get('futures_symbols', [])
+
+        # 自动发现
+        if auto_spot:
+            spot_symbols = list_spot_usdt_symbols(self.binance_client.client, limit_top_by_volume=top_n)
+        if auto_futures:
+            futures_symbols = list_um_perpetual_symbols(
+                self.config['binance']['api_key'],
+                self.config['binance']['api_secret'],
+                limit_top_by_volume=top_n
+            )
+
+        # 去重合并
+        symbols = sorted(set(spot_symbols + futures_symbols))
+        self.config['monitoring']['symbols'] = symbols
+        self.config['monitoring']['spot_symbols'] = spot_symbols
+        self.config['monitoring']['futures_symbols'] = futures_symbols
+        self.logger.info(f"监控交易对数: 现货 {len(spot_symbols)} / 合约 {len(futures_symbols)} / 总 {len(symbols)}")
     
     def _init_redis(self) -> Optional[redis.Redis]:
         """初始化Redis连接"""
@@ -165,7 +199,7 @@ class BinanceAnalyzer:
     
     async def analyze_all_symbols(self):
         """分析所有配置的交易对"""
-        symbols = self.config['monitoring']['symbols']
+        symbols = self.config['monitoring'].get('symbols', [])
         intervals = self.config['monitoring']['intervals']
         
         self.logger.info(f"开始分析 {len(symbols)} 个交易对")
@@ -184,7 +218,7 @@ class BinanceAnalyzer:
         """启动实时监控"""
         self.logger.info("启动实时监控...")
         
-        symbols = self.config['monitoring']['symbols']
+        symbols = self.config['monitoring'].get('symbols', [])
         update_interval = self.config['monitoring'].get('update_interval', 60)
         
         # 定义回调函数
@@ -332,4 +366,3 @@ def main():
 if __name__ == "__main__":
     import logging.handlers
     main()
-

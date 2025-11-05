@@ -36,13 +36,14 @@
 - **价格报警**: 价格剧烈波动自动提醒
 - **指标报警**: RSI超买超卖、MACD金叉死叉
 - **成交量报警**: 异常放量提醒
-- **多渠道通知**: Telegram Bot、Webhook
-- **智能冷却**: 避免重复报警
+- **异常波动**: ATR波动率异常提醒
+- **邮件通知**: QQ邮箱发送，冷却去重
 
 ### 📉 数据可视化
 - **交互式K线图**: 基于Plotly的动态图表
 - **技术指标图**: 多指标叠加显示
 - **Web仪表盘**: 实时更新的网页界面
+- **移动简洁页**: 极简移动端Top机会列表（Flask）
 - **报表导出**: 生成PNG格式的分析报告
 
 ## 🔧 系统架构
@@ -52,9 +53,11 @@ bian_analyze/
 ├── src/                      # 源代码目录
 │   ├── binance_client.py    # 币安数据采集客户端
 │   ├── technical_analyzer.py # 技术指标分析器
-│   ├── alert_system.py      # 报警系统
+│   ├── alert_system.py      # 报警系统（邮件）
+│   ├── notifiers/email_notifier.py # 邮件通知
 │   ├── visualizer.py        # 数据可视化
 │   ├── dashboard.py         # Web仪表盘
+│   ├── web_mobile.py        # 移动端网页（Flask）
 │   └── main.py              # 主程序入口
 ├── config/                   # 配置文件目录
 │   └── config.yaml          # 主配置文件
@@ -77,11 +80,21 @@ pip install -r requirements.txt
 ```
 
 ### 2. 配置API
-编辑 `config/config.yaml`，填写币安API密钥：
+编辑 `config/config.yaml`，填写币安API密钥与（可选）QQ邮箱：
 ```yaml
 binance:
   api_key: "your_api_key"
   api_secret: "your_api_secret"
+
+email:
+  enabled: true
+  smtp_server: smtp.qq.com
+  smtp_port: 465
+  use_ssl: true
+  username: "你的QQ邮箱"
+  password: "QQ邮箱授权码"
+  from_addr: "你的QQ邮箱"
+  to_addrs: ["接收邮箱"]
 
 telegram:  # 可选，用于接收报警
   enabled: true
@@ -105,6 +118,12 @@ python src/smart_analyzer.py --mode monitor
 ```bash
 ./run.sh  # 选择选项1
 # 访问 http://localhost:8050
+
+**移动端简洁页面**:
+```bash
+./run.sh  # 选择选项5
+# 访问 http://localhost:8080
+```
 ```
 
 ### 📖 完整文档
@@ -162,12 +181,12 @@ binance:
   testnet: false                # 是否使用测试网
 ```
 
-#### 监控配置
+#### 监控配置（“监控所有币种”）
 ```yaml
 monitoring:
-  symbols:                      # 监控的交易对
-    - "BTCUSDT"
-    - "ETHUSDT"
+  auto_spot: true               # 自动发现所有USDT现货
+  auto_futures: true            # 自动发现所有USDT本位永续
+  top_n_by_volume: 200          # 按成交额取前N个用于前端
   intervals:                    # K线周期
     - "1m"
     - "1h"
@@ -184,16 +203,15 @@ alerts:
     enabled: true
     oversold: 30                # 超卖阈值
     overbought: 70              # 超买阈值
+  volume:
+    enabled: true
+    spike_multiplier: 2.0
+  volatility:
+    enabled: true
+    atr_percent_threshold: 5.0
 ```
 
-#### Telegram报警
-```yaml
-telegram:
-  enabled: true
-  bot_token: "your_bot_token"   # Bot Token
-  chat_ids:
-    - "your_chat_id"            # 接收报警的Chat ID
-```
+已改为邮件（QQ邮箱）报警，不再依赖Telegram。
 
 ## 📊 技术指标说明
 
@@ -293,5 +311,7 @@ MIT License
 ---
 
 ⭐ 如果这个项目对你有帮助，请给个Star！
-
-
+- 🤖 AI 解读（可选）：
+  - 支持 DeepSeek 与 Qwen(Max) 双提供方，自动优先级切换
+  - 在 Dashboard 中点击“生成AI点评”即可获取简短要点
+  - 配置位置：`config/config.yaml: llm.*`

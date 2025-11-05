@@ -70,7 +70,7 @@ class Dashboard:
                                     for symbol in self.config['monitoring']['symbols']
                                 ],
                                 value=self.config['monitoring']['symbols'][0],
-                                className="mb-3"
+                                className="mb-3 dark-dropdown"
                             ),
                             
                             # 时间周期选择
@@ -86,7 +86,7 @@ class Dashboard:
                                     {'label': '1天', 'value': '1d'}
                                 ],
                                 value='1h',
-                                className="mb-3"
+                                className="mb-3 dark-dropdown"
                             ),
                             
                             # 数据量选择
@@ -120,7 +120,7 @@ class Dashboard:
                             ),
                         ])
                     ])
-                ], width=3),
+                ], width=3, className="dark-card"),
                 
                 # 主要内容区域
                 dbc.Col([
@@ -162,7 +162,7 @@ class Dashboard:
                             ])
                         ], width=3),
                     ], className="mb-4"),
-                    
+
                     # K线图
                     dbc.Card([
                         dbc.CardBody([
@@ -174,7 +174,39 @@ class Dashboard:
                             )
                         ])
                     ], className="mb-4"),
-                    
+
+                    # AI 解读
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.H5("AI 解读 (DeepSeek / Qwen)", className="card-title"),
+                            html.Hr(),
+                            dbc.Button("生成AI点评", id='ai-generate', color='secondary', className='mb-2'),
+                            dcc.Loading(id='ai-loading', children=html.Div(id='ai-text'), type='circle')
+                        ])
+                    ], className="mb-4"),
+
+                    # 排行榜（上涨/下跌）
+                    dbc.Row([
+                        dbc.Col([
+                            dbc.Card([
+                                dbc.CardBody([
+                                    html.H5("最可能上涨", className="card-title"),
+                                    html.Hr(),
+                                    html.Div(id='ranking-up')
+                                ])
+                            ])
+                        ], width=6),
+                        dbc.Col([
+                            dbc.Card([
+                                dbc.CardBody([
+                                    html.H5("最可能下跌", className="card-title"),
+                                    html.Hr(),
+                                    html.Div(id='ranking-down')
+                                ])
+                            ])
+                        ], width=6),
+                    ], className="mb-4"),
+
                     # 技术指标
                     dbc.Row([
                         dbc.Col([
@@ -213,6 +245,24 @@ class Dashboard:
                                     html.Div(id='support-levels')
                                 ], width=6),
                             ])
+                        ])
+                    ], className="mb-4"),
+
+                    # Alpha监控
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.H5("Alpha监控", className="card-title"),
+                            html.Hr(),
+                            html.Div(id='alpha-table')
+                        ])
+                    ], className="mb-4"),
+
+                    # 资金费率监控
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.H5("资金费率监控 (UM 永续)", className="card-title"),
+                            html.Hr(),
+                            html.Div(id='funding-table')
                         ])
                     ])
                 ], width=9)
@@ -255,6 +305,10 @@ class Dashboard:
                 Output('trading-suggestion', 'children'),
                 Output('resistance-levels', 'children'),
                 Output('support-levels', 'children'),
+                Output('alpha-table', 'children'),
+                Output('ranking-up', 'children'),
+                Output('ranking-down', 'children'),
+                Output('funding-table', 'children'),
             ],
             [
                 Input('refresh-button', 'n_clicks'),
@@ -330,6 +384,15 @@ class Dashboard:
                 support_display = self._format_levels(
                     analysis['support_levels'], "support"
                 )
+
+                # Alpha列表
+                alpha_table = self._build_alpha_table()
+
+                # 排行榜
+                rank_up, rank_down = self._build_rankings(interval)
+
+                # 资金费率
+                funding_table = self._build_funding_table()
                 
                 return (
                     klines.to_json(),
@@ -342,12 +405,48 @@ class Dashboard:
                     indicators_display,
                     trading_suggestion,
                     resistance_display,
-                    support_display
+                    support_display,
+                    alpha_table,
+                    rank_up,
+                    rank_down,
+                    funding_table
                 )
-                
+
             except Exception as e:
                 self.logger.error(f"更新仪表盘失败: {e}")
                 return self._empty_response()
+
+        # AI 解读回调
+        @self.app.callback(
+            Output('ai-text', 'children'),
+            Input('ai-generate', 'n_clicks'),
+            State('symbol-dropdown', 'value'),
+            State('interval-dropdown', 'value'),
+            prevent_initial_call=True
+        )
+        def generate_ai(n_clicks, symbol, interval):
+            try:
+                kl = self.analyzer.binance_client.get_klines(symbol, interval, limit=300)
+                if kl.empty:
+                    return html.P("无数据可分析")
+                analysis = self.analyzer.technical_analyzer.comprehensive_analysis(kl)
+                # 获取市场总览和TOP机会（轻量调用）
+                overview = self.analyzer.market_monitor and self.analyzer.market_monitor and {}
+                try:
+                    overview = self.analyzer.market_monitor and self.analyzer.market_monitor.get_market_overview()
+                except Exception:
+                    overview = {}
+                top = []
+                try:
+                    # 粗略构造：当前symbol信息作为样本
+                    top = [{'symbol': symbol, 'opportunity_score': 60}]
+                except Exception:
+                    top = []
+                text = self.analyzer.llm.summarize(symbol, interval, analysis, top, overview)
+                return html.Pre(text, style={'whiteSpace': 'pre-wrap'})
+            except Exception as e:
+                self.logger.error(f"AI 解读失败: {e}")
+                return html.P("AI 解读失败")
     
     def _format_indicators(self, analysis: Dict, signals: pd.DataFrame) -> html.Div:
         """格式化技术指标显示"""
@@ -456,6 +555,9 @@ class Dashboard:
             html.P("暂无数据"),
             html.P("暂无数据"),
             html.P("暂无数据"),
+            html.P("暂无数据"),
+            html.P("暂无数据"),
+            html.P("暂无数据"),
             html.P("暂无数据")
         )
     
@@ -464,3 +566,160 @@ class Dashboard:
         self.logger.info(f"启动Web仪表盘: http://{host}:{port}")
         self.app.run_server(host=host, port=port, debug=debug)
 
+    def _build_alpha_table(self):
+        """构建Alpha监控表（基于24h数据快速筛）"""
+        try:
+            tickers = self.analyzer.binance_client.client.get_ticker()
+        except Exception:
+            return html.P("获取Alpha数据失败")
+
+        alpha_cfg = self.config.get('monitoring', {}).get('alpha_monitoring', {})
+        min_vol = alpha_cfg.get('min_volume_usdt', 1_000_000)
+        min_change = alpha_cfg.get('min_price_change', 5.0)
+
+        items = []
+        for t in tickers:
+            sym = t.get('symbol', '')
+            if not sym.endswith('USDT'):
+                continue
+            try:
+                qvol = float(t.get('quoteVolume', 0) or 0)
+                chg = float(t.get('priceChangePercent', 0) or 0)
+                last = float(t.get('lastPrice', 0) or 0)
+                high = float(t.get('highPrice', 0) or 0)
+                low = float(t.get('lowPrice', 0) or 0)
+            except Exception:
+                continue
+            if qvol >= min_vol and abs(chg) >= min_change:
+                volat = ((high - low) / last * 100) if last else 0
+                score = abs(chg) * qvol
+                items.append({
+                    'symbol': sym,
+                    'price': last,
+                    'change': chg,
+                    'volume': qvol,
+                    'volatility': volat,
+                    'score': score
+                })
+
+        if not items:
+            return html.P("暂无Alpha热点")
+
+        items.sort(key=lambda x: x['score'], reverse=True)
+        items = items[:12]
+
+        def row(it):
+            cls = 'pos' if it['change'] >= 0 else 'neg'
+            return html.Tr([
+                html.Td(it['symbol']),
+                html.Td(f"${it['price']:.4f}"),
+                html.Td(f"{it['change']:+.2f}%", className=cls),
+                html.Td(f"${it['volume']:,.0f}"),
+                html.Td(f"{it['volatility']:.1f}%")
+            ])
+
+        table = dbc.Table([
+            html.Thead(html.Tr([
+                html.Th('Symbol'), html.Th('Price'), html.Th('Change'),
+                html.Th('Quote Vol'), html.Th('Volatility')
+            ])),
+            html.Tbody([row(i) for i in items])
+        ], bordered=False, hover=True, striped=True, className='alpha-table')
+        return table
+
+    def _build_rankings(self, interval: str):
+        """生成最可能上涨/下跌排行榜（基于综合信号 combined_signal）"""
+        symbols = self.config.get('monitoring', {}).get('symbols', [])
+        topn = self.config.get('monitoring', {}).get('top_n_by_volume', 60) or 60
+        symbols = symbols[:topn]
+        rows_up = []
+        rows_down = []
+        for sym in symbols:
+            try:
+                kl = self.analyzer.binance_client.get_klines(sym, interval, limit=200)
+                if kl.empty:
+                    continue
+                sig = self.analyzer.technical_analyzer.generate_signals(kl)
+                cs = float(sig['combined_signal'].iloc[-1])
+                rsi = float(sig['RSI'].iloc[-1]) if 'RSI' in sig else None
+                price = float(kl['close'].iloc[-1])
+                item = {'symbol': sym, 'signal': cs, 'rsi': rsi, 'price': price}
+                if cs > 0:
+                    rows_up.append(item)
+                elif cs < 0:
+                    rows_down.append(item)
+            except Exception:
+                continue
+
+        rows_up.sort(key=lambda x: x['signal'], reverse=True)
+        rows_down.sort(key=lambda x: x['signal'])
+        rows_up = rows_up[:10]
+        rows_down = rows_down[:10]
+
+        def table(items, positive=True):
+            if not items:
+                return html.P("暂无数据")
+            body = []
+            for it in items:
+                cls = 'pos' if positive else 'neg'
+                body.append(html.Tr([
+                    html.Td(it['symbol']),
+                    html.Td(f"${it['price']:.4f}"),
+                    html.Td(f"{it['signal']:+.2f}", className=cls),
+                    html.Td(f"{(it['rsi'] or 0):.1f}")
+                ]))
+            return dbc.Table([
+                html.Thead(html.Tr([html.Th('Symbol'), html.Th('Price'), html.Th('Signal'), html.Th('RSI')])),
+                html.Tbody(body)
+            ], bordered=False, hover=True, striped=True)
+
+        return table(rows_up, True), table(rows_down, False)
+
+    def _build_funding_table(self):
+        """资金费率监控（UM 永续）"""
+        try:
+            from binance.um_futures import UMFutures
+            um = UMFutures(key=self.config['binance']['api_key'], secret=self.config['binance']['api_secret'])
+            futures_syms = self.config.get('monitoring', {}).get('futures_symbols', [])
+            topn = self.config.get('monitoring', {}).get('top_n_by_volume', 60) or 60
+            futures_syms = futures_syms[:topn]
+            items = []
+            for s in futures_syms:
+                try:
+                    fr = um.funding_rate(symbol=s, limit=1)
+                    if fr:
+                        rate = float(fr[0]['fundingRate']) * 100
+                        time_ms = int(fr[0].get('fundingTime', 0))
+                        items.append({'symbol': s, 'rate': rate, 'time': time_ms})
+                except Exception:
+                    continue
+            if not items:
+                return html.P("暂无资金费率数据")
+            items.sort(key=lambda x: x['rate'], reverse=True)
+            top_pos = items[:8]
+            items.sort(key=lambda x: x['rate'])
+            top_neg = items[:8]
+
+            def table_block(title, data):
+                rows = []
+                for it in data:
+                    cls = 'pos' if it['rate'] >= 0 else 'neg'
+                    rows.append(html.Tr([
+                        html.Td(it['symbol']),
+                        html.Td(f"{it['rate']:.3f}%", className=cls)
+                    ]))
+                return dbc.Col([
+                    html.H6(title),
+                    dbc.Table([
+                        html.Thead(html.Tr([html.Th('Symbol'), html.Th('Funding')])) ,
+                        html.Tbody(rows)
+                    ], bordered=False, hover=True, striped=True)
+                ], width=6)
+
+            return dbc.Row([
+                table_block('最高资金费率', top_pos),
+                table_block('最低资金费率', top_neg)
+            ])
+        except Exception as e:
+            self.logger.error(f"资金费率构建失败: {e}")
+            return html.P("资金费率加载失败")

@@ -6,13 +6,13 @@ Web仪表盘
 import dash
 from dash import dcc, html, Input, Output, State
 import dash_bootstrap_components as dbc
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
+# 图表已移除，不再依赖Plotly对象
 import pandas as pd
 from datetime import datetime, timedelta
 import logging
 from typing import Dict, List
 from threading import Lock
+import asyncio
 
 
 class Dashboard:
@@ -41,6 +41,8 @@ class Dashboard:
         self._ranking_cache_ts = 0
         self._funding_cache = None
         self._funding_cache_ts = 0
+        # 最近报警缓存（仅展示，最多保留50条）
+        self._recent_alerts: List[Dict] = []
         
         # 创建Dash应用
         self.app = dash.Dash(
@@ -141,14 +143,6 @@ class Dashboard:
                                 switch=True,
                                 className="mt-2"
                             ),
-                            # TradingView 图开关（默认关闭，保证Plotly可见）
-                            dbc.Checklist(
-                                options=[{"label": "使用TradingView K线", "value": 1}],
-                                value=[],
-                                id="tv-switch",
-                                switch=True,
-                                className="mt-2"
-                            ),
                             # 重型板块开关（默认关闭，按需加载）
                             html.Hr(),
                             dbc.Checklist(
@@ -208,16 +202,12 @@ class Dashboard:
                         ], width=3),
                     ], className="mb-4"),
 
-                    # K线图（TradingView/Plotly切换）
+                    # 实时报警展示（替代K线图）
                     dbc.Card([
                         dbc.CardBody([
-                            html.Div(id='tv-chart', style={'height': '600px', 'display': 'block'}),
-                            dcc.Loading(
-                                id="loading-candlestick",
-                                type="default",
-                                children=dcc.Graph(id='candlestick-chart', style={'height': '600px', 'display': 'none'})
-                            ),
-                            html.Div(id='tv-dummy', style={'display':'none'})
+                            html.H5("实时报警", className="card-title"),
+                            html.Hr(),
+                            html.Div(id='alerts-display')
                         ])
                     ], className="mb-4"),
 
@@ -344,18 +334,6 @@ class Dashboard:
             disabled = len(auto_value or []) == 0
             return disabled, 30*1000
 
-        # TradingView显示切换
-        @self.app.callback(
-            Output('tv-chart', 'style'),
-            Output('candlestick-chart', 'style'),
-            Input('tv-switch', 'value')
-        )
-        def toggle_tv(tv_value):
-            use_tv = len(tv_value or []) > 0
-            tv_style = {'height': '600px', 'display': 'block' if use_tv else 'none'}
-            plotly_style = {'height': '600px', 'display': 'none' if use_tv else 'block'}
-            return tv_style, plotly_style
-        
         @self.app.callback(
             [
                 Output('data-store', 'data'),
@@ -364,7 +342,7 @@ class Dashboard:
                 Output('price-change', 'className'),
                 Output('volume-24h', 'children'),
                 Output('trend', 'children'),
-                Output('candlestick-chart', 'figure'),
+                Output('alerts-display', 'children'),
                 Output('indicators-display', 'children'),
                 Output('trading-suggestion', 'children'),
                 Output('resistance-levels', 'children'),
@@ -440,25 +418,14 @@ class Dashboard:
                 # 趋势
                 trend = analysis['trend']
                 
-                # 绘制K线图
-                ma_data = self.analyzer.technical_analyzer.calculate_ma(
-                    klines['close'], [7, 25, 99]
-                )
-                macd_data = self.analyzer.technical_analyzer.calculate_macd(klines['close'])
-                bb_data = self.analyzer.technical_analyzer.calculate_bollinger_bands(
-                    klines['close']
-                )
-                
-                indicators = {
-                    'ma': ma_data,
-                    'macd': macd_data,
-                    'bb': bb_data
-                }
-                
-                fig = self.analyzer.visualizer.plot_candlestick_plotly(
-                    klines, indicators, f"{symbol} - {interval}"
-                )
-                
+                # 检查并发送报警（同步封装）
+                alerts = self._check_and_send_alerts_sync(symbol, analysis)
+                if alerts:
+                    # 记录最近报警
+                    self._recent_alerts.extend(alerts)
+                    self._recent_alerts = self._recent_alerts[-50:]
+                alerts_display = self._format_alerts(self._recent_alerts)
+
                 # 技术指标显示
                 indicators_display = self._format_indicators(analysis, signals)
                 
@@ -495,7 +462,7 @@ class Dashboard:
                     price_change_class,
                     volume_24h,
                     trend,
-                    fig,
+                    alerts_display,
                     indicators_display,
                     trading_suggestion,
                     resistance_display,
@@ -542,18 +509,7 @@ class Dashboard:
                 self.logger.error(f"AI 解读失败: {e}")
                 return html.P("AI 解读失败")
 
-        # TradingView渲染（前端客户端回调）
-        self.app.clientside_callback(
-            """
-            function(symbol, interval){
-                if (!window.dash_clientside || !window.dash_clientside.tv) { return ''; }
-                return window.dash_clientside.tv.render(symbol, interval);
-            }
-            """,
-            Output('tv-dummy', 'children'),
-            Input('symbol-dropdown', 'value'),
-            Input('interval-dropdown', 'value')
-        )
+        # 移除 TradingView 客户端回调（不再需要K线展示）
     
     def _format_indicators(self, analysis: Dict, signals: pd.DataFrame) -> html.Div:
         """格式化技术指标显示"""
@@ -642,15 +598,9 @@ class Dashboard:
             return "text-danger"
         else:
             return "text-warning"
-    
+
     def _empty_response(self):
         """空响应"""
-        empty_fig = go.Figure()
-        empty_fig.update_layout(
-            title="暂无数据",
-            template="plotly_dark"
-        )
-        
         return (
             None,
             "N/A",
@@ -658,7 +608,7 @@ class Dashboard:
             "text-muted",
             "N/A",
             "N/A",
-            empty_fig,
+            html.P("暂无报警"),
             html.P("暂无数据"),
             html.P("暂无数据"),
             html.P("暂无数据"),
@@ -668,7 +618,61 @@ class Dashboard:
             html.P("暂无数据"),
             html.P("暂无数据")
         )
-    
+
+    def _format_alerts(self, alerts: List[Dict]) -> html.Div:
+        """格式化报警列表"""
+        if not alerts:
+            return html.P("暂无报警")
+        rows = []
+        for a in reversed(alerts[-20:]):
+            ts = a.get('timestamp')
+            ts_str = ts.strftime('%H:%M:%S') if isinstance(ts, datetime) else str(ts)
+            typ = a.get('type', '-')
+            sym = a.get('symbol', '-')
+            msg = a.get('message', '')
+            color = 'danger' if 'sell' in msg.lower() or '下跌' in msg else 'success' if 'buy' in msg.lower() or '上涨' in msg else 'warning'
+            rows.append(
+                html.Tr([
+                    html.Td(ts_str),
+                    html.Td(sym),
+                    html.Td(typ),
+                    html.Td(msg, className=f'text-{color}')
+                ])
+            )
+        table = dbc.Table([
+            html.Thead(html.Tr([html.Th('时间'), html.Th('Symbol'), html.Th('类型'), html.Th('信息')])),
+            html.Tbody(rows)
+        ], bordered=False, hover=True, striped=True, className='alpha-table')
+        return table
+
+    def _check_and_send_alerts_sync(self, symbol: str, analysis: Dict) -> List[Dict]:
+        """同步检查并发送报警（Dash回调内使用）"""
+        alerts = []
+        try:
+            # 同步执行规则检查
+            for rule in self.analyzer.alert_system.rules.values():
+                try:
+                    alert = rule.check(analysis)
+                    if alert:
+                        alert['symbol'] = symbol
+                        alert['timestamp'] = datetime.now()
+                        alerts.append(alert)
+                except Exception as e:
+                    self.logger.error(f"规则检查错误: {e}")
+            # 发送报警（异步方法包装为同步）
+            for a in alerts:
+                try:
+                    asyncio.run(self.analyzer.alert_system.send_alert(a))
+                except RuntimeError:
+                    # 已存在事件循环时，创建新任务（兼容性处理）
+                    loop = asyncio.get_event_loop()
+                    loop.create_task(self.analyzer.alert_system.send_alert(a))
+                except Exception as e:
+                    self.logger.error(f"发送报警失败: {e}")
+        except Exception as e:
+            self.logger.error(f"报警流程失败: {e}")
+        return alerts
+
     def run(self, host: str = '0.0.0.0', port: int = 8050, debug: bool = False):
         """运行仪表盘"""
         self.logger.info(f"启动Web仪表盘: http://{host}:{port}")

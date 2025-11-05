@@ -1,5 +1,5 @@
 """
-投资机会报警系统
+投资机会报警系统（邮件）
 专注于发现和报警重大投资机会
 """
 
@@ -7,16 +7,15 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 import logging
-from telegram import Bot
-from telegram.error import TelegramError
+from notifiers.email_notifier import EmailNotifier
+from typing import Optional
 
 
 class OpportunityAlerter:
     """投资机会报警器"""
     
-    def __init__(self, telegram_token: str, chat_ids: List[str]):
-        self.bot = Bot(token=telegram_token) if telegram_token else None
-        self.chat_ids = chat_ids
+    def __init__(self, email_notifier: Optional[EmailNotifier] = None):
+        self.email_notifier = email_notifier
         self.logger = logging.getLogger(__name__)
         self.alert_history = {}  # 报警历史
         self.cooldown = 1800  # 30分钟冷却期
@@ -263,18 +262,15 @@ class OpportunityAlerter:
         # 格式化消息
         message = self._format_alert_message(alert)
         
-        # 发送Telegram消息
-        if self.bot and self.chat_ids:
-            for chat_id in self.chat_ids:
-                try:
-                    await self.bot.send_message(
-                        chat_id=chat_id,
-                        text=message,
-                        parse_mode='HTML'
-                    )
-                    self.logger.info(f"已发送报警: {alert['symbol']} - {alert['type']}")
-                except TelegramError as e:
-                    self.logger.error(f"发送Telegram消息失败: {e}")
+        # 发送邮件
+        if self.email_notifier:
+            await self.email_notifier.send({
+                'symbol': alert['symbol'],
+                'type': alert['type'],
+                'message': message,
+                'timestamp': datetime.now(),
+                'data': alert.get('details', {})
+            })
         
         # 记录报警历史
         alert_key = f"{alert['symbol']}_{alert['type']}"
@@ -359,20 +355,16 @@ class OpportunityAlerter:
             market_overview: 市场概览数据
             top_opportunities: 前N个投资机会
         """
-        if not self.bot or not self.chat_ids:
+        if not self.email_notifier:
             return
-        
         message = self._format_market_summary(market_overview, top_opportunities)
-        
-        for chat_id in self.chat_ids:
-            try:
-                await self.bot.send_message(
-                    chat_id=chat_id,
-                    text=message,
-                    parse_mode='HTML'
-                )
-            except TelegramError as e:
-                self.logger.error(f"发送市场总结失败: {e}")
+        await self.email_notifier.send({
+            'symbol': 'MARKET',
+            'type': '市场总结',
+            'message': message,
+            'timestamp': datetime.now(),
+            'data': {}
+        })
     
     def _format_market_summary(self, overview: Dict, 
                               opportunities: List[Dict]) -> str:
@@ -406,4 +398,3 @@ class OpportunityAlerter:
         msg += f"\n<i>报告时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</i>"
         
         return msg
-

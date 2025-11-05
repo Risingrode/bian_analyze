@@ -351,7 +351,15 @@ class TechnicalAnalyzer:
         
         # 计算OBV
         obv = self.calculate_obv(close, volume)
-        obv_trend = "上升" if obv.iloc[-1] > obv.iloc[-10] else "下降"
+        try:
+            if len(obv) >= 2:
+                prev_idx = max(0, len(obv) - 10)
+                obv_prev = obv.iloc[prev_idx]
+            else:
+                obv_prev = obv.iloc[-1]
+            obv_trend = "上升" if obv.iloc[-1] > obv_prev else "下降"
+        except Exception:
+            obv_trend = "未知"
         
         return {
             'current_volume': current_volume,
@@ -375,9 +383,13 @@ class TechnicalAnalyzer:
         high = data['high']
         low = data['low']
         
-        # 基本信息
+        # 基本信息（小样本保护）
         current_price = close.iloc[-1]
-        price_change = ((current_price - close.iloc[-2]) / close.iloc[-2] * 100)
+        if len(close) > 1:
+            prev_price = close.iloc[-2]
+            price_change = ((current_price - prev_price) / prev_price * 100) if prev_price else 0
+        else:
+            price_change = 0.0
         
         # 趋势分析
         trend = self.analyze_trend(data)
@@ -386,6 +398,12 @@ class TechnicalAnalyzer:
         rsi = self.calculate_rsi(close).iloc[-1]
         macd_data = self.calculate_macd(close)
         macd_hist = macd_data['MACD_hist'].iloc[-1]
+        # ATR波动率（百分比）
+        try:
+            atr = self.calculate_atr(high, low, close, period=14).iloc[-1]
+            atr_percent = (atr / close.iloc[-1]) * 100 if close.iloc[-1] else 0
+        except Exception:
+            atr_percent = None
         
         # 支撑阻力
         sr_levels = self.detect_support_resistance(data)
@@ -396,6 +414,8 @@ class TechnicalAnalyzer:
         # 信号生成
         signals = self.generate_signals(data)
         combined_signal = signals['combined_signal'].iloc[-1]
+        if pd.isna(combined_signal):
+            combined_signal = 0.0
         
         # 建议
         if combined_signal > 0.3:
@@ -413,10 +433,10 @@ class TechnicalAnalyzer:
             'trend': trend,
             'rsi': rsi,
             'macd_hist': macd_hist,
+            'atr_percent': atr_percent,
             'support_levels': sr_levels['support'],
             'resistance_levels': sr_levels['resistance'],
             'volume_analysis': volume_analysis,
             'combined_signal': combined_signal,
             'suggestion': suggestion
         }
-

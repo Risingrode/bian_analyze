@@ -17,27 +17,24 @@ mongodb:
   uri: "mongodb://localhost:27017/"
   database: "binance_analyzer"
 
-# Telegram报警配置
-telegram:
-  enabled: true
-  bot_token: ""  # 填写你的Bot Token
-  chat_ids:
-    - ""  # 填写你的Chat ID
+# 邮件报警配置（QQ邮箱）
+email:
+  enabled: false
+  smtp_server: "smtp.qq.com"
+  smtp_port: 465
+  use_ssl: true
+  username: ""          # QQ邮箱
+  password: ""          # QQ邮箱授权码
+  from_addr: ""
+  to_addrs: []
 
 # 监控配置
 monitoring:
-  # 监控的交易对列表
-  symbols:
-    - "BTCUSDT"
-    - "ETHUSDT"
-    - "BNBUSDT"
-    - "SOLUSDT"
-    - "ADAUSDT"
-    - "XRPUSDT"
-    - "DOGEUSDT"
-    - "DOTUSDT"
-    - "MATICUSDT"
-    - "AVAXUSDT"
+  auto_spot: true
+  auto_futures: true
+  top_n_by_volume: 200
+  spot_symbols: []
+  futures_symbols: []
   
   # K线周期
   intervals:
@@ -105,6 +102,10 @@ alerts:
   volume:
     enabled: true
     spike_multiplier: 3.0  # 成交量是平均值的3倍以上
+  # 异常波动
+  volatility:
+    enabled: true
+    atr_percent_threshold: 5.0
   
   # 价格突破
   breakout:
@@ -128,6 +129,7 @@ dashboard:
   host: "0.0.0.0"
   port: 8050
   debug: false
+  title: "币安行情分析系统"
 
 # 日志配置
 logging:
@@ -135,4 +137,3 @@ logging:
   file: "logs/binance_analyzer.log"
   max_bytes: 10485760  # 10MB
   backup_count: 5
-

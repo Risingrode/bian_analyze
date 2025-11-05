@@ -37,7 +37,6 @@ def check_dependencies():
         'numpy': 'numpy',
         'yaml': 'PyYAML',
         'redis': 'redis',
-        'telegram': 'python-telegram-bot',
         'dash': 'dash',
         'plotly': 'plotly',
         'matplotlib': 'matplotlib',
@@ -256,4 +255,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

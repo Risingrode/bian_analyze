@@ -19,7 +19,6 @@ def test_imports():
         ('ta', 'ta'),
         ('binance', 'python-binance'),
         ('ccxt', 'ccxt'),
-        ('telegram', 'python-telegram-bot'),
         ('dash', 'dash'),
         ('plotly', 'plotly'),
     ]
@@ -112,4 +111,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

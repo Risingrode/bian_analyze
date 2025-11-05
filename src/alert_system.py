@@ -1,6 +1,6 @@
 """
 报警系统模块
-支持多种报警方式：Telegram、邮件、Webhook等
+仅使用邮件通知（QQ邮箱）
 """
 
 import asyncio
@@ -9,9 +9,10 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Callable
 import logging
 import json
-import requests
-from telegram import Bot
-from telegram.error import TelegramError
+try:
+    from src.notifiers.email_notifier import EmailNotifier  # when imported as package
+except Exception:  # pragma: no cover - fallback when running from src/
+    from notifiers.email_notifier import EmailNotifier
 
 
 class AlertRule:
@@ -203,6 +204,28 @@ class VolumeRule(AlertRule):
         return None
 
 
+class VolatilityRule(AlertRule):
+    """异常波动（波动率/ATR）报警规则"""
+    
+    def __init__(self, atr_percent_threshold: float = 5.0, **kwargs):
+        super().__init__(**kwargs)
+        self.atr_percent_threshold = atr_percent_threshold
+    
+    def check(self, data: Dict) -> Optional[Dict]:
+        if not self.can_trigger():
+            return None
+        atr_pct = data.get('atr_percent')
+        if atr_pct is None:
+            return None
+        if atr_pct >= self.atr_percent_threshold:
+            self.mark_triggered()
+            return {
+                'type': 'volatility_spike',
+                'message': f'ATR波动率异常：{atr_pct:.2f}%',
+                'data': {'atr_percent': atr_pct}
+            }
+        return None
+
 class AlertSystem:
     """报警系统"""
     
@@ -211,15 +234,20 @@ class AlertSystem:
         self.logger = logging.getLogger(__name__)
         self.rules = {}
         self.notifiers = []
-        
-        # 初始化Telegram通知器
-        if config.get('telegram', {}).get('enabled'):
-            telegram_config = config['telegram']
-            self.telegram_bot = TelegramNotifier(
-                token=telegram_config.get('bot_token'),
-                chat_ids=telegram_config.get('chat_ids', [])
+
+        # 初始化邮件通知器（QQ邮箱）
+        email_cfg = config.get('email', {})
+        if email_cfg.get('enabled'):
+            self.email_notifier = EmailNotifier(
+                smtp_server=email_cfg.get('smtp_server', 'smtp.qq.com'),
+                smtp_port=int(email_cfg.get('smtp_port', 465)),
+                use_ssl=bool(email_cfg.get('use_ssl', True)),
+                username=email_cfg.get('username'),
+                password=email_cfg.get('password'),
+                from_addr=email_cfg.get('from_addr', email_cfg.get('username')),
+                to_addrs=email_cfg.get('to_addrs', [])
             )
-            self.notifiers.append(self.telegram_bot)
+            self.notifiers.append(self.email_notifier)
         
         # 初始化报警规则
         self._init_rules()
@@ -262,6 +290,15 @@ class AlertSystem:
                 rule_id='volume',
                 name='成交量异常报警',
                 spike_multiplier=vol_config.get('spike_multiplier', 3.0)
+            ))
+        
+        # 波动率异常
+        if alert_config.get('volatility', {}).get('enabled', True):
+            vol_conf = alert_config.get('volatility', {})
+            self.add_rule(VolatilityRule(
+                rule_id='volatility',
+                name='异常波动报警',
+                atr_percent_threshold=vol_conf.get('atr_percent_threshold', 5.0)
             ))
         
         self.logger.info(f"已初始化{len(self.rules)}个报警规则")
@@ -317,89 +354,5 @@ class AlertSystem:
         
         for alert in alerts:
             await self.send_alert(alert)
-
-
-class TelegramNotifier:
-    """Telegram通知器"""
     
-    def __init__(self, token: str, chat_ids: List[str]):
-        self.bot = Bot(token=token)
-        self.chat_ids = chat_ids
-        self.logger = logging.getLogger(__name__)
-    
-    async def send(self, alert: Dict):
-        """发送Telegram消息"""
-        message = self._format_message(alert)
-        
-        for chat_id in self.chat_ids:
-            try:
-                await self.bot.send_message(
-                    chat_id=chat_id,
-                    text=message,
-                    parse_mode='HTML'
-                )
-                self.logger.info(f"已发送Telegram报警到 {chat_id}")
-            except TelegramError as e:
-                self.logger.error(f"发送Telegram消息失败: {e}")
-    
-    def _format_message(self, alert: Dict) -> str:
-        """格式化报警消息"""
-        symbol = alert.get('symbol', 'Unknown')
-        alert_type = alert.get('type', 'Unknown')
-        message = alert.get('message', '')
-        timestamp = alert.get('timestamp', datetime.now())
-        data = alert.get('data', {})
-        
-        # 根据报警类型选择emoji
-        emoji_map = {
-            'price_change': '📊',
-            'rsi_oversold': '📉',
-            'rsi_overbought': '📈',
-            'macd_golden_cross': '🟢',
-            'macd_death_cross': '🔴',
-            'volume_spike': '📢'
-        }
-        emoji = emoji_map.get(alert_type, '⚠️')
-        
-        text = f"""
-{emoji} <b>币安交易报警</b>
-
-<b>币种:</b> {symbol}
-<b>时间:</b> {timestamp.strftime('%Y-%m-%d %H:%M:%S')}
-<b>类型:</b> {alert_type}
-
-<b>消息:</b> {message}
-"""
-        
-        # 添加详细数据
-        if data:
-            text += "\n<b>详细信息:</b>\n"
-            for key, value in data.items():
-                if isinstance(value, (int, float)):
-                    text += f"  • {key}: {value:.4f}\n"
-                else:
-                    text += f"  • {key}: {value}\n"
-        
-        return text
-
-
-class WebhookNotifier:
-    """Webhook通知器"""
-    
-    def __init__(self, webhook_url: str):
-        self.webhook_url = webhook_url
-        self.logger = logging.getLogger(__name__)
-    
-    async def send(self, alert: Dict):
-        """发送Webhook请求"""
-        try:
-            response = requests.post(
-                self.webhook_url,
-                json=alert,
-                timeout=10
-            )
-            response.raise_for_status()
-            self.logger.info("已发送Webhook报警")
-        except Exception as e:
-            self.logger.error(f"发送Webhook失败: {e}")
-
+    # Telegram/Webhook 功能已移除，专注邮件通知

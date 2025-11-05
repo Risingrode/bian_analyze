@@ -215,10 +215,16 @@ class Visualizer:
         # 更新布局
         fig.update_layout(
             height=800,
-            xaxis_rangeslider_visible=False,
             hovermode='x unified',
-            template='plotly_dark'
+            dragmode='pan',
+            template='plotly_dark',
+            uirevision='keep'
         )
+        # 打开K线范围滑块，便于拖动到目标位置
+        try:
+            fig.update_xaxes(rangeslider_visible=True, row=1, col=1)
+        except Exception:
+            fig.update_xaxes(rangeslider_visible=True)
         
         return fig
     
@@ -412,4 +418,3 @@ class Visualizer:
             self.logger.info(f"成交量分析图已保存至 {save_path}")
         
         return fig
-

@@ -14,6 +14,7 @@ from market_monitor import MultiMarketMonitor
 from opportunity_finder import OpportunityFinder
 from opportunity_alerter import OpportunityAlerter
 from binance_client import BinanceDataCollector
+from storage.db import MarketDB
 
 
 class SmartAnalyzer:
@@ -32,16 +33,34 @@ class SmartAnalyzer:
         api_secret = self.config['binance']['api_secret']
         
         self.market_monitor = MultiMarketMonitor(api_key, api_secret)
-        self.data_collector = BinanceDataCollector(api_key, api_secret)
+        # 数据库
+        db_cfg = self.config.get('database', {})
+        self.db = None
+        if db_cfg.get('enabled', True) and db_cfg.get('engine', 'sqlite') == 'sqlite':
+            try:
+                self.db = MarketDB(db_cfg.get('path', 'data/market.db'))
+            except Exception:
+                self.db = None
+        self.data_collector = BinanceDataCollector(api_key, api_secret, db=self.db)
         self.opportunity_finder = OpportunityFinder()
         
-        # 初始化报警器
-        telegram_config = self.config.get('telegram', {})
-        if telegram_config.get('enabled'):
-            self.alerter = OpportunityAlerter(
-                telegram_config.get('bot_token'),
-                telegram_config.get('chat_ids', [])
+        # 初始化报警器（邮件）
+        email_cfg = self.config.get('email', {})
+        if email_cfg.get('enabled'):
+            try:
+                from src.notifiers.email_notifier import EmailNotifier
+            except Exception:
+                from notifiers.email_notifier import EmailNotifier
+            email_notifier = EmailNotifier(
+                smtp_server=email_cfg.get('smtp_server', 'smtp.qq.com'),
+                smtp_port=int(email_cfg.get('smtp_port', 465)),
+                use_ssl=bool(email_cfg.get('use_ssl', True)),
+                username=email_cfg.get('username'),
+                password=email_cfg.get('password'),
+                from_addr=email_cfg.get('from_addr', email_cfg.get('username')),
+                to_addrs=email_cfg.get('to_addrs', [])
             )
+            self.alerter = OpportunityAlerter(email_notifier)
         else:
             self.alerter = None
         
@@ -293,4 +312,3 @@ if __name__ == "__main__":
     )
     
     asyncio.run(main())
-

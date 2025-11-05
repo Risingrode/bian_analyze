@@ -12,6 +12,7 @@ import pandas as pd
 from datetime import datetime, timedelta
 import logging
 from typing import Dict, List
+from threading import Lock
 
 
 class Dashboard:
@@ -28,6 +29,18 @@ class Dashboard:
         self.analyzer = analyzer_instance
         self.config = config
         self.logger = logging.getLogger(__name__)
+        # 实时WS缓存
+        self.realtime_enabled = True
+        self._ws_active = set()
+        self._rt_lock = Lock()
+        self.realtime_buffer: Dict[str, List[Dict]] = {}
+        # 重型区块缓存（减少频繁REST调用）
+        self._alpha_cache = None
+        self._alpha_cache_ts = 0
+        self._ranking_cache = (None, None)
+        self._ranking_cache_ts = 0
+        self._funding_cache = None
+        self._funding_cache_ts = 0
         
         # 创建Dash应用
         self.app = dash.Dash(
@@ -117,6 +130,30 @@ class Dashboard:
                                 value=[],
                                 id="auto-refresh-switch",
                                 switch=True,
+                            ),
+                            # WebSocket 实时
+                            dbc.Checklist(
+                                options=[
+                                    {"label": "实时WS(5秒)", "value": 1}
+                                ],
+                                value=[1],
+                                id="ws-switch",
+                                switch=True,
+                                className="mt-2"
+                            ),
+                            # 重型板块开关（默认关闭，按需加载）
+                            html.Hr(),
+                            dbc.Checklist(
+                                options=[{"label": "显示Alpha热点", "value": 1}],
+                                value=[], id="toggle-alpha", switch=True, className="mb-2"
+                            ),
+                            dbc.Checklist(
+                                options=[{"label": "显示排行榜", "value": 1}],
+                                value=[], id="toggle-ranking", switch=True, className="mb-2"
+                            ),
+                            dbc.Checklist(
+                                options=[{"label": "显示资金费率", "value": 1}],
+                                value=[], id="toggle-funding", switch=True
                             ),
                         ])
                     ])
@@ -271,9 +308,9 @@ class Dashboard:
             # 自动刷新定时器
             dcc.Interval(
                 id='interval-component',
-                interval=30*1000,  # 30秒
+                interval=5*1000,
                 n_intervals=0,
-                disabled=True
+                disabled=False
             ),
             
             # 数据存储
@@ -285,12 +322,18 @@ class Dashboard:
         """设置回调函数"""
         
         @self.app.callback(
-            Output('interval-component', 'disabled'),
-            Input('auto-refresh-switch', 'value')
+            [Output('interval-component', 'disabled'),
+             Output('interval-component', 'interval')],
+            [Input('auto-refresh-switch', 'value'),
+             Input('ws-switch', 'value')]
         )
-        def toggle_auto_refresh(switch_value):
-            """切换自动刷新"""
-            return len(switch_value) == 0
+        def toggle_auto_refresh(auto_value, ws_value):
+            """切换自动刷新 & WS 刷新周期"""
+            use_ws = len(ws_value or []) > 0
+            if use_ws:
+                return False, 5*1000
+            disabled = len(auto_value or []) == 0
+            return disabled, 30*1000
         
         @self.app.callback(
             [
@@ -312,21 +355,43 @@ class Dashboard:
             ],
             [
                 Input('refresh-button', 'n_clicks'),
-                Input('interval-component', 'n_intervals')
+                Input('interval-component', 'n_intervals'),
+                Input('toggle-alpha', 'value'),
+                Input('toggle-ranking', 'value'),
+                Input('toggle-funding', 'value'),
             ],
             [
                 State('symbol-dropdown', 'value'),
                 State('interval-dropdown', 'value'),
-                State('limit-slider', 'value')
+                State('limit-slider', 'value'),
+                State('ws-switch', 'value')
             ]
         )
-        def update_dashboard(n_clicks, n_intervals, symbol, interval, limit):
+        def update_dashboard(n_clicks, n_intervals, alpha_toggle, ranking_toggle, funding_toggle,
+                             symbol, interval, limit, ws_value):
             """更新仪表盘数据"""
             try:
-                # 获取数据
-                klines = self.analyzer.binance_client.get_klines(
-                    symbol, interval, limit
-                )
+                use_ws = len(ws_value or []) > 0
+                # 获取数据（WS优先）
+                if use_ws:
+                    self._ensure_ws(symbol, interval)
+                    klines = self._get_realtime_klines(symbol, interval, limit)
+                else:
+                    klines = self.analyzer.binance_client.get_klines(symbol, interval, limit)
+                    # 可选：写入数据库（历史补齐），仅REST路径时执行
+                    if self.analyzer.db is not None and not klines.empty:
+                        try:
+                            rows = []
+                            for ts, row in klines.iterrows():
+                                rows.append((
+                                    'SPOT', symbol.upper(), interval,
+                                    int(pd.Timestamp(ts).value // 1_000_000),
+                                    float(row['open']), float(row['high']), float(row['low']), float(row['close']), float(row['volume']), True
+                                ))
+                            if rows:
+                                self.analyzer.db.upsert_klines_bulk(rows)
+                        except Exception:
+                            pass
                 
                 if klines.empty:
                     return self._empty_response()
@@ -385,14 +450,20 @@ class Dashboard:
                     analysis['support_levels'], "support"
                 )
 
-                # Alpha列表
-                alpha_table = self._build_alpha_table()
+                # Alpha列表（按需加载）
+                alpha_table = html.P("未启用")
+                if len(alpha_toggle or []) > 0:
+                    alpha_table = self._build_alpha_table()
 
-                # 排行榜
-                rank_up, rank_down = self._build_rankings(interval)
+                # 排行榜（按需加载）
+                rank_up, rank_down = html.P("未启用"), html.P("未启用")
+                if len(ranking_toggle or []) > 0:
+                    rank_up, rank_down = self._build_rankings(interval)
 
-                # 资金费率
-                funding_table = self._build_funding_table()
+                # 资金费率（按需加载）
+                funding_table = html.P("未启用")
+                if len(funding_toggle or []) > 0:
+                    funding_table = self._build_funding_table()
                 
                 return (
                     klines.to_json(),
@@ -558,6 +629,7 @@ class Dashboard:
             html.P("暂无数据"),
             html.P("暂无数据"),
             html.P("暂无数据"),
+            html.P("暂无数据"),
             html.P("暂无数据")
         )
     
@@ -566,10 +638,110 @@ class Dashboard:
         self.logger.info(f"启动Web仪表盘: http://{host}:{port}")
         self.app.run_server(host=host, port=port, debug=debug)
 
+    def _ws_key(self, symbol: str, interval: str) -> str:
+        return f"{symbol}:{interval}"
+
+    def _ensure_ws(self, symbol: str, interval: str):
+        key = self._ws_key(symbol, interval)
+        if key in self._ws_active:
+            return
+        
+        def on_kline(data: Dict):
+            try:
+                # 处理时间戳：统一转换为毫秒整数
+                ts = data.get('timestamp')
+                if isinstance(ts, datetime):
+                    ts = int(ts.timestamp() * 1000)
+                elif isinstance(ts, (int, float)):
+                    # 可能已经是毫秒时间戳
+                    ts = int(ts)
+                else:
+                    self.logger.warning(f"无法解析时间戳: {ts}")
+                    return
+                
+                rec = {
+                    'timestamp': ts,
+                    'open': float(data.get('open', 0)),
+                    'high': float(data.get('high', 0)),
+                    'low': float(data.get('low', 0)),
+                    'close': float(data.get('close', 0)),
+                    'volume': float(data.get('volume', 0))
+                }
+                
+                with self._rt_lock:
+                    buf = self.realtime_buffer.setdefault(key, [])
+                    # 更新或追加数据
+                    if buf and buf[-1]['timestamp'] == ts:
+                        buf[-1] = rec
+                    else:
+                        buf.append(rec)
+                    # 保持最新1000条数据
+                    if len(buf) > 1000:
+                        del buf[:-1000]
+                    
+                self.logger.debug(f"接收到K线数据: {symbol} {interval} @ {ts}")
+            except Exception as e:
+                self.logger.error(f"处理K线数据失败: {e}, 数据: {data}")
+        
+        self.analyzer.binance_client.start_kline_socket(symbol, interval, on_kline)
+        self._ws_active.add(key)
+        self.logger.info(f"已订阅WebSocket: {key}")
+
+    def _get_realtime_klines(self, symbol: str, interval: str, limit: int) -> pd.DataFrame:
+        key = self._ws_key(symbol, interval)
+        with self._rt_lock:
+            buf = list(self.realtime_buffer.get(key, []))
+        
+        # 如果缓冲区为空或数据不足，先从REST API加载历史数据
+        if len(buf) < limit:
+            self.logger.info(f"实时缓冲区数据不足({len(buf)}/{limit})，从REST API加载历史数据")
+            historical_df = self.analyzer.binance_client.get_klines(symbol, interval, limit)
+            
+            # 将历史数据填充到缓冲区
+            if not historical_df.empty:
+                with self._rt_lock:
+                    # 转换历史数据为缓冲区格式
+                    hist_records = []
+                    for ts, row in historical_df.iterrows():
+                        hist_records.append({
+                            'timestamp': int(ts.timestamp() * 1000),  # 转换为毫秒时间戳
+                            'open': float(row['open']),
+                            'high': float(row['high']),
+                            'low': float(row['low']),
+                            'close': float(row['close']),
+                            'volume': float(row['volume'])
+                        })
+                    self.realtime_buffer[key] = hist_records
+                    buf = hist_records
+        
+        if not buf:
+            return pd.DataFrame()
+            
+        df = pd.DataFrame(buf)
+        # 支持 datetime 与 epoch-ms 两种时间戳
+        if pd.api.types.is_numeric_dtype(df['timestamp']):
+            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms', errors='coerce')
+        else:
+            df['timestamp'] = pd.to_datetime(df['timestamp'], errors='coerce')
+        df = df.sort_values('timestamp').set_index('timestamp')
+        if len(df) > limit:
+            df = df.iloc[-limit:]
+        return df
+
     def _build_alpha_table(self):
         """构建Alpha监控表（基于24h数据快速筛）"""
+        import time
+        now = time.time()
+        cache_ttl = int(self.config.get('dashboard', {}).get('heavy_refresh_sec', 90))
+        if self._alpha_cache and now - self._alpha_cache_ts < cache_ttl:
+            return self._alpha_cache
         try:
             tickers = self.analyzer.binance_client.client.get_ticker()
+            ex_info = self.analyzer.binance_client.client.get_exchange_info()
+            valid_spot_usdt = {
+                s['symbol'] for s in ex_info.get('symbols', [])
+                if s.get('status') == 'TRADING' and s.get('quoteAsset') == 'USDT' and s.get('isSpotTradingAllowed', False)
+            }
         except Exception:
             return html.P("获取Alpha数据失败")
 
@@ -580,7 +752,7 @@ class Dashboard:
         items = []
         for t in tickers:
             sym = t.get('symbol', '')
-            if not sym.endswith('USDT'):
+            if sym not in valid_spot_usdt:
                 continue
             try:
                 qvol = float(t.get('quoteVolume', 0) or 0)
@@ -625,11 +797,19 @@ class Dashboard:
             ])),
             html.Tbody([row(i) for i in items])
         ], bordered=False, hover=True, striped=True, className='alpha-table')
-        return table
+        self._alpha_cache = table
+        self._alpha_cache_ts = now
+        return self._alpha_cache
 
     def _build_rankings(self, interval: str):
         """生成最可能上涨/下跌排行榜（基于综合信号 combined_signal）"""
-        symbols = self.config.get('monitoring', {}).get('symbols', [])
+        # 仅使用现货USDT列表，避免期货符号导致现货K线拉取报错
+        import time
+        now = time.time()
+        cache_ttl = int(self.config.get('dashboard', {}).get('heavy_refresh_sec', 90))
+        if self._ranking_cache[0] is not None and now - self._ranking_cache_ts < cache_ttl:
+            return self._ranking_cache
+        symbols = self.config.get('monitoring', {}).get('spot_symbols', [])
         topn = self.config.get('monitoring', {}).get('top_n_by_volume', 60) or 60
         symbols = symbols[:topn]
         rows_up = []
@@ -673,10 +853,17 @@ class Dashboard:
                 html.Tbody(body)
             ], bordered=False, hover=True, striped=True)
 
-        return table(rows_up, True), table(rows_down, False)
+        self._ranking_cache = (table(rows_up, True), table(rows_down, False))
+        self._ranking_cache_ts = now
+        return self._ranking_cache
 
     def _build_funding_table(self):
         """资金费率监控（UM 永续）"""
+        import time
+        now = time.time()
+        cache_ttl = int(self.config.get('dashboard', {}).get('heavy_refresh_sec', 90))
+        if self._funding_cache and now - self._funding_cache_ts < cache_ttl:
+            return self._funding_cache
         try:
             from binance.um_futures import UMFutures
             um = UMFutures(key=self.config['binance']['api_key'], secret=self.config['binance']['api_secret'])
@@ -716,10 +903,12 @@ class Dashboard:
                     ], bordered=False, hover=True, striped=True)
                 ], width=6)
 
-            return dbc.Row([
+            self._funding_cache = dbc.Row([
                 table_block('最高资金费率', top_pos),
                 table_block('最低资金费率', top_neg)
             ])
+            self._funding_cache_ts = now
+            return self._funding_cache
         except Exception as e:
             self.logger.error(f"资金费率构建失败: {e}")
             return html.P("资金费率加载失败")

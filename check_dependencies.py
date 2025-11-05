@@ -29,7 +29,6 @@ def main():
         'ta': 'ta',
         'binance': 'python-binance',
         'ccxt': 'ccxt',
-        'telegram': 'python-telegram-bot',
         'dash': 'dash',
         'plotly': 'plotly',
         'matplotlib': 'matplotlib',
@@ -92,4 +91,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

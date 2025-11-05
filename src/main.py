@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Dict, Optional
 import redis
 import argparse
+import pandas as pd
 
 from binance_client import BinanceDataCollector
 from technical_analyzer import TechnicalAnalyzer
@@ -20,6 +21,7 @@ from alert_system import AlertSystem
 from visualizer import Visualizer
 from dashboard import Dashboard
 from llm_client import LLMManager
+from storage.db import MarketDB
 from symbols import list_spot_usdt_symbols, list_um_perpetual_symbols
 
 
@@ -44,11 +46,23 @@ class BinanceAnalyzer:
         # 初始化Redis
         self.redis_client = self._init_redis()
         
+        # 初始化数据库
+        self.db = None
+        db_cfg = self.config.get('database', {})
+        if db_cfg.get('enabled', True) and db_cfg.get('engine', 'sqlite') == 'sqlite':
+            path = db_cfg.get('path', 'data/market.db')
+            try:
+                self.db = MarketDB(path)
+                self.logger.info(f"SQLite数据库已启用: {path}")
+            except Exception as e:
+                self.logger.warning(f"数据库初始化失败: {e}")
+        
         # 初始化各个模块
         self.binance_client = BinanceDataCollector(
             api_key=self.config['binance']['api_key'],
             api_secret=self.config['binance']['api_secret'],
-            redis_client=self.redis_client
+            redis_client=self.redis_client,
+            db=self.db
         )
         
         self.technical_analyzer = TechnicalAnalyzer()
@@ -168,10 +182,25 @@ class BinanceAnalyzer:
         try:
             # 获取K线数据
             klines = self.binance_client.get_klines(symbol, interval, limit=500)
-            
+
             if klines.empty:
                 self.logger.warning(f"{symbol} 数据为空")
                 return {}
+
+            # 将K线持久化到数据库（历史补齐）
+            if self.db is not None:
+                try:
+                    rows = []
+                    for ts, row in klines.iterrows():
+                        rows.append((
+                            'SPOT', symbol.upper(), interval,
+                            int(pd.Timestamp(ts).value // 1_000_000),
+                            float(row['open']), float(row['high']), float(row['low']), float(row['close']), float(row['volume']), True
+                        ))
+                    if rows:
+                        self.db.upsert_klines_bulk(rows)
+                except Exception as e:
+                    self.logger.debug(f"历史K线写库失败: {e}")
             
             # 综合分析
             analysis = self.technical_analyzer.comprehensive_analysis(klines)
@@ -304,6 +333,11 @@ class BinanceAnalyzer:
         """析构函数"""
         if hasattr(self, 'binance_client'):
             self.binance_client.stop_all_sockets()
+        if hasattr(self, 'db') and self.db:
+            try:
+                self.db.close()
+            except Exception:
+                pass
 
 
 def main():

@@ -141,6 +141,14 @@ class Dashboard:
                                 switch=True,
                                 className="mt-2"
                             ),
+                            # TradingView 图开关（默认关闭，保证Plotly可见）
+                            dbc.Checklist(
+                                options=[{"label": "使用TradingView K线", "value": 1}],
+                                value=[],
+                                id="tv-switch",
+                                switch=True,
+                                className="mt-2"
+                            ),
                             # 重型板块开关（默认关闭，按需加载）
                             html.Hr(),
                             dbc.Checklist(
@@ -200,15 +208,16 @@ class Dashboard:
                         ], width=3),
                     ], className="mb-4"),
 
-                    # K线图
+                    # K线图（TradingView/Plotly切换）
                     dbc.Card([
                         dbc.CardBody([
+                            html.Div(id='tv-chart', style={'height': '600px', 'display': 'block'}),
                             dcc.Loading(
                                 id="loading-candlestick",
                                 type="default",
-                                children=dcc.Graph(id='candlestick-chart', 
-                                                 style={'height': '600px'})
-                            )
+                                children=dcc.Graph(id='candlestick-chart', style={'height': '600px', 'display': 'none'})
+                            ),
+                            html.Div(id='tv-dummy', style={'display':'none'})
                         ])
                     ], className="mb-4"),
 
@@ -334,6 +343,18 @@ class Dashboard:
                 return False, 5*1000
             disabled = len(auto_value or []) == 0
             return disabled, 30*1000
+
+        # TradingView显示切换
+        @self.app.callback(
+            Output('tv-chart', 'style'),
+            Output('candlestick-chart', 'style'),
+            Input('tv-switch', 'value')
+        )
+        def toggle_tv(tv_value):
+            use_tv = len(tv_value or []) > 0
+            tv_style = {'height': '600px', 'display': 'block' if use_tv else 'none'}
+            plotly_style = {'height': '600px', 'display': 'none' if use_tv else 'block'}
+            return tv_style, plotly_style
         
         @self.app.callback(
             [
@@ -371,6 +392,8 @@ class Dashboard:
                              symbol, interval, limit, ws_value):
             """更新仪表盘数据"""
             try:
+                # 校验选择的交易对，防止非法值（如中文/手动输入）
+                symbol = self._normalize_symbol(symbol)
                 use_ws = len(ws_value or []) > 0
                 # 获取数据（WS优先）
                 if use_ws:
@@ -518,6 +541,19 @@ class Dashboard:
             except Exception as e:
                 self.logger.error(f"AI 解读失败: {e}")
                 return html.P("AI 解读失败")
+
+        # TradingView渲染（前端客户端回调）
+        self.app.clientside_callback(
+            """
+            function(symbol, interval){
+                if (!window.dash_clientside || !window.dash_clientside.tv) { return ''; }
+                return window.dash_clientside.tv.render(symbol, interval);
+            }
+            """,
+            Output('tv-dummy', 'children'),
+            Input('symbol-dropdown', 'value'),
+            Input('interval-dropdown', 'value')
+        )
     
     def _format_indicators(self, analysis: Dict, signals: pd.DataFrame) -> html.Div:
         """格式化技术指标显示"""
@@ -727,6 +763,16 @@ class Dashboard:
         if len(df) > limit:
             df = df.iloc[-limit:]
         return df
+
+    def _normalize_symbol(self, symbol_value: str) -> str:
+        """若传入的symbol不在配置列表中，则回退到第一个或BTCUSDT。"""
+        symbols = self.config.get('monitoring', {}).get('symbols', []) or []
+        if symbol_value in symbols:
+            return symbol_value
+        fallback = symbols[0] if symbols else 'BTCUSDT'
+        if symbol_value and symbol_value != fallback:
+            self.logger.warning(f"非法或未知交易对 {symbol_value}，已回退为 {fallback}")
+        return fallback
 
     def _build_alpha_table(self):
         """构建Alpha监控表（基于24h数据快速筛）"""

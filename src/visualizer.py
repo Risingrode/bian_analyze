@@ -418,3 +418,213 @@ class Visualizer:
             self.logger.info(f"成交量分析图已保存至 {save_path}")
         
         return fig
+    
+    def plot_backtest_results(self, equity_curve: pd.Series, 
+                             trades: List = None,
+                             save_path: Optional[str] = None):
+        """
+        绘制回测结果
+        
+        Args:
+            equity_curve: 权益曲线
+            trades: 交易记录
+            save_path: 保存路径
+        """
+        fig, axes = plt.subplots(2, 1, figsize=(15, 10), sharex=True)
+        
+        # 权益曲线
+        ax1 = axes[0]
+        ax1.plot(equity_curve.index, equity_curve, label='权益曲线', linewidth=2, color='blue')
+        
+        # 计算回撤
+        cummax = equity_curve.cummax()
+        drawdown = (equity_curve - cummax) / cummax * 100
+        
+        ax1.fill_between(equity_curve.index, equity_curve, cummax, 
+                        where=equity_curve<cummax, alpha=0.3, color='red', label='回撤区域')
+        
+        ax1.set_ylabel('权益', fontsize=12)
+        ax1.set_title('回测权益曲线', fontsize=14)
+        ax1.legend(loc='best')
+        ax1.grid(True, alpha=0.3)
+        
+        # 回撤曲线
+        ax2 = axes[1]
+        ax2.fill_between(drawdown.index, drawdown, 0, 
+                        where=drawdown<0, alpha=0.5, color='red')
+        ax2.plot(drawdown.index, drawdown, color='darkred', linewidth=1)
+        ax2.set_ylabel('回撤 (%)', fontsize=12)
+        ax2.set_xlabel('时间', fontsize=12)
+        ax2.set_title('回撤曲线', fontsize=14)
+        ax2.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            self.logger.info(f"回测结果图已保存至 {save_path}")
+        
+        return fig
+    
+    def plot_sentiment_gauge(self, sentiment_score: float, 
+                            title: str = "市场情绪指数",
+                            save_path: Optional[str] = None):
+        """
+        绘制情绪仪表盘
+        
+        Args:
+            sentiment_score: 情绪分数 (0-100)
+            title: 标题
+            save_path: 保存路径
+        """
+        fig, ax = plt.subplots(figsize=(10, 6), subplot_kw={'projection': 'polar'})
+        
+        # 设置角度范围 (0-180度)
+        theta = np.linspace(0, np.pi, 100)
+        
+        # 背景颜色区域
+        colors = ['darkred', 'red', 'yellow', 'lightgreen', 'green']
+        boundaries = [0, 20, 40, 60, 80, 100]
+        
+        for i in range(len(colors)):
+            start_angle = boundaries[i] / 100 * np.pi
+            end_angle = boundaries[i+1] / 100 * np.pi
+            theta_segment = np.linspace(start_angle, end_angle, 20)
+            ax.fill_between(theta_segment, 0, 1, alpha=0.3, color=colors[i])
+        
+        # 指针
+        needle_angle = sentiment_score / 100 * np.pi
+        ax.arrow(needle_angle, 0, 0, 0.9, width=0.05, 
+                head_width=0.15, head_length=0.1, fc='black', ec='black')
+        
+        # 标签
+        labels = ['极度恐惧', '恐惧', '中性', '贪婪', '极度贪婪']
+        label_positions = [10, 30, 50, 70, 90]
+        
+        for label, pos in zip(labels, label_positions):
+            angle = pos / 100 * np.pi
+            ax.text(angle, 1.15, label, ha='center', va='center', fontsize=10)
+        
+        ax.set_ylim(0, 1.2)
+        ax.set_theta_zero_location('W')
+        ax.set_theta_direction(1)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(f'{title}\n分数: {sentiment_score:.1f}', 
+                    fontsize=14, pad=20)
+        
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            self.logger.info(f"情绪仪表盘已保存至 {save_path}")
+        
+        return fig
+    
+    def plot_risk_return_scatter(self, symbols_data: Dict[str, Dict], 
+                                 save_path: Optional[str] = None):
+        """
+        绘制风险收益散点图
+        
+        Args:
+            symbols_data: {symbol: {'return': x, 'volatility': y, 'sharpe': z}}
+            save_path: 保存路径
+        """
+        fig, ax = plt.subplots(figsize=(12, 8))
+        
+        symbols = list(symbols_data.keys())
+        returns = [symbols_data[s]['return'] for s in symbols]
+        volatilities = [symbols_data[s]['volatility'] for s in symbols]
+        sharpes = [symbols_data[s].get('sharpe', 0) for s in symbols]
+        
+        # 根据夏普比率设置颜色
+        scatter = ax.scatter(volatilities, returns, s=200, c=sharpes, 
+                           cmap='RdYlGn', alpha=0.6, edgecolors='black')
+        
+        # 添加标签
+        for i, symbol in enumerate(symbols):
+            ax.annotate(symbol, (volatilities[i], returns[i]), 
+                       fontsize=9, ha='center')
+        
+        # 颜色条
+        cbar = plt.colorbar(scatter, ax=ax)
+        cbar.set_label('夏普比率', fontsize=12)
+        
+        ax.set_xlabel('波动率 (风险)', fontsize=12)
+        ax.set_ylabel('收益率 (%)', fontsize=12)
+        ax.set_title('风险-收益分析', fontsize=14)
+        ax.grid(True, alpha=0.3)
+        ax.axhline(y=0, color='black', linestyle='--', linewidth=0.5)
+        ax.axvline(x=0, color='black', linestyle='--', linewidth=0.5)
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            self.logger.info(f"风险收益图已保存至 {save_path}")
+        
+        return fig
+    
+    def plot_pattern_recognition(self, data: pd.DataFrame, patterns: List,
+                                 save_path: Optional[str] = None):
+        """
+        绘制K线形态识别结果
+        
+        Args:
+            data: K线数据
+            patterns: 形态列表
+            save_path: 保存路径
+        """
+        fig, ax = plt.subplots(figsize=(15, 8))
+        
+        # 绘制K线
+        for i in range(len(data)):
+            o = data['open'].iloc[i]
+            c = data['close'].iloc[i]
+            h = data['high'].iloc[i]
+            l = data['low'].iloc[i]
+            
+            color = 'red' if c >= o else 'green'
+            
+            # 实体
+            ax.add_patch(plt.Rectangle((i - 0.4, min(o, c)), 0.8, abs(c - o),
+                                      facecolor=color, edgecolor=color, alpha=0.8))
+            
+            # 影线
+            ax.plot([i, i], [l, h], color=color, linewidth=1)
+        
+        # 标注形态
+        for pattern in patterns:
+            idx = pattern.index
+            price = pattern.price
+            
+            # 根据形态类型选择颜色
+            if '看涨' in pattern.signal.value or '买入' in pattern.recommendation:
+                marker_color = 'green'
+                marker = '^'
+            elif '看跌' in pattern.signal.value or '卖出' in pattern.recommendation:
+                marker_color = 'red'
+                marker = 'v'
+            else:
+                marker_color = 'blue'
+                marker = 'o'
+            
+            ax.scatter(idx, price, s=200, c=marker_color, marker=marker, 
+                      edgecolors='black', linewidths=2, zorder=5)
+            ax.annotate(pattern.type.value, (idx, price), 
+                       xytext=(10, 10), textcoords='offset points',
+                       fontsize=8, bbox=dict(boxstyle='round,pad=0.5', 
+                       facecolor=marker_color, alpha=0.3))
+        
+        ax.set_xlim(-0.5, len(data) - 0.5)
+        ax.set_ylim(data['low'].min() * 0.99, data['high'].max() * 1.01)
+        ax.set_title('K线形态识别', fontsize=14)
+        ax.set_xlabel('时间', fontsize=12)
+        ax.set_ylabel('价格', fontsize=12)
+        ax.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            self.logger.info(f"形态识别图已保存至 {save_path}")
+        
+        return fig

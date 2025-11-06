@@ -226,6 +226,81 @@ class VolatilityRule(AlertRule):
             }
         return None
 
+
+class ExtremeMoveRule(AlertRule):
+    """暴涨暴跌报警规则 - 专注于极端行情"""
+    
+    def __init__(self, big_pump_threshold: float = 15.0, 
+                 big_dump_threshold: float = -15.0,
+                 significant_move: float = 7.0,
+                 **kwargs):
+        super().__init__(**kwargs)
+        self.big_pump_threshold = big_pump_threshold
+        self.big_dump_threshold = big_dump_threshold
+        self.significant_move = significant_move
+        self.cooldown = 900  # 15分钟冷却
+    
+    def check(self, data: Dict) -> Optional[Dict]:
+        """检查暴涨暴跌"""
+        if not self.can_trigger():
+            return None
+        
+        price_change_percent = data.get('price_change_percent', 0)
+        current_price = data.get('current_price', 0)
+        volume_analysis = data.get('volume_analysis', {})
+        volume_status = volume_analysis.get('volume_status', '正常')
+        
+        alert = None
+        priority = 'normal'
+        
+        # 暴涨检测
+        if price_change_percent >= self.big_pump_threshold:
+            alert = {
+                'type': 'extreme_pump',
+                'priority': 'high',
+                'message': f'🚀 暴涨预警！价格暴涨 {price_change_percent:+.2f}%',
+                'data': {
+                    'price_change': price_change_percent,
+                    'current_price': current_price,
+                    'volume_status': volume_status
+                }
+            }
+            priority = 'high'
+        
+        # 暴跌检测
+        elif price_change_percent <= self.big_dump_threshold:
+            alert = {
+                'type': 'extreme_dump',
+                'priority': 'high',
+                'message': f'💥 暴跌预警！价格暴跌 {price_change_percent:+.2f}%',
+                'data': {
+                    'price_change': price_change_percent,
+                    'current_price': current_price,
+                    'volume_status': volume_status
+                }
+            }
+            priority = 'high'
+        
+        # 显著波动检测
+        elif abs(price_change_percent) >= self.significant_move:
+            direction = "上涨" if price_change_percent > 0 else "下跌"
+            alert = {
+                'type': 'significant_move',
+                'priority': 'normal',
+                'message': f'📊 显著波动！价格{direction} {abs(price_change_percent):.2f}%',
+                'data': {
+                    'price_change': price_change_percent,
+                    'current_price': current_price,
+                    'volume_status': volume_status
+                }
+            }
+            priority = 'normal'
+        
+        if alert:
+            self.mark_triggered()
+            
+        return alert
+
 class AlertSystem:
     """报警系统"""
     
@@ -255,6 +330,17 @@ class AlertSystem:
     def _init_rules(self):
         """初始化报警规则"""
         alert_config = self.config.get('alerts', {})
+        
+        # 暴涨暴跌规则（高优先级）
+        if alert_config.get('extreme_moves', {}).get('enabled', True):
+            em_config = alert_config.get('extreme_moves', {})
+            self.add_rule(ExtremeMoveRule(
+                rule_id='extreme_moves',
+                name='暴涨暴跌预警',
+                big_pump_threshold=em_config.get('big_pump_threshold', 15.0),
+                big_dump_threshold=em_config.get('big_dump_threshold', -15.0),
+                significant_move=em_config.get('significant_move', 7.0)
+            ))
         
         # 价格变动规则
         if alert_config.get('price_change', {}).get('enabled'):

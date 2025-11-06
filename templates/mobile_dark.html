@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>{{ title }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0a0e27;
+            --bg-secondary: #151932;
+            --bg-card: #1a1f3a;
+            --text-primary: #e0e6ed;
+            --text-secondary: #9ca3af;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --border-color: #2d3348;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            padding-bottom: 2rem;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a1f3a 0%, #2d3348 100%);
+            padding: 1.5rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #3b82f6, #10b981);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+        }
+
+        .header .update-time {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .overview {
+            background: var(--bg-secondary);
+            padding: 1rem;
+            margin: 1rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .overview-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-top: 0.75rem;
+        }
+
+        .overview-item {
+            text-align: center;
+            padding: 0.75rem;
+            background: var(--bg-card);
+            border-radius: 8px;
+        }
+
+        .overview-item .label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.25rem;
+        }
+
+        .overview-item .value {
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        .overview-item .value.positive {
+            color: var(--accent-green);
+        }
+
+        .overview-item .value.negative {
+            color: var(--accent-red);
+        }
+
+        .section {
+            margin: 1.5rem 1rem;
+        }
+
+        .section-header {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .section-header .icon {
+            font-size: 1.5rem;
+        }
+
+        .section-header h2 {
+            font-size: 1.2rem;
+            font-weight: 600;
+        }
+
+        .section-header .count {
+            margin-left: auto;
+            background: var(--accent-blue);
+            color: white;
+            padding: 0.25rem 0.75rem;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+            margin-bottom: 0.75rem;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: var(--accent-blue);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.75rem;
+        }
+
+        .card-symbol {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--accent-blue);
+        }
+
+        .card-price {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .card-metrics {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.75rem;
+        }
+
+        .badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .badge-score {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--accent-blue);
+        }
+
+        .badge-risk {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--accent-yellow);
+        }
+
+        .badge-change {
+            font-weight: 700;
+        }
+
+        .badge-change.positive {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--accent-green);
+        }
+
+        .badge-change.negative {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--accent-red);
+        }
+
+        .card-detail {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+            padding-top: 0.5rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .card-recommendation {
+            font-size: 0.9rem;
+            color: var(--text-primary);
+            margin-top: 0.5rem;
+            padding: 0.5rem;
+            background: rgba(59, 130, 246, 0.1);
+            border-left: 3px solid var(--accent-blue);
+            border-radius: 4px;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 3rem 1rem;
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 1.5rem 1rem;
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            border-top: 1px solid var(--border-color);
+            margin-top: 2rem;
+        }
+
+        /* 加载动画 */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .loading {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        /* 响应式 */
+        @media (min-width: 768px) {
+            .overview-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>{{ title }}</h1>
+        <div class="update-time">⏱️ 更新时间: {{ updated_at }}</div>
+    </header>
+
+    {% if overview %}
+    <div class="overview">
+        <div style="font-weight: 600; margin-bottom: 0.5rem;">📊 市场概览</div>
+        <div class="overview-grid">
+            <div class="overview-item">
+                <div class="label">BTC价格</div>
+                <div class="value">${{ '%.0f' | format(overview.get('btc_price', 0)) }}</div>
+            </div>
+            <div class="overview-item">
+                <div class="label">24h涨跌</div>
+                <div class="value {{ 'positive' if overview.get('btc_change_percent', 0) >= 0 else 'negative' }}">
+                    {{ '%+.2f' | format(overview.get('btc_change_percent', 0)) }}%
+                </div>
+            </div>
+            <div class="overview-item">
+                <div class="label">市场情绪</div>
+                <div class="value">{{ overview.get('market_status', '中性') }}</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 现货市场 -->
+    <section class="section">
+        <div class="section-header">
+            <span class="icon">💰</span>
+            <h2>现货市场</h2>
+            <span class="count">{{ spot_items|length }}</span>
+        </div>
+        {% if spot_items %}
+            {% for item in spot_items %}
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-symbol">{{ item.get('symbol', '-') }}</div>
+                    <div class="card-price">${{ '%.4f' | format(item.get('current_price', 0)) }}</div>
+                </div>
+                <div class="card-metrics">
+                    <span class="badge badge-score">评分: {{ '%.0f' | format(item.get('opportunity_score', 0)) }}</span>
+                    <span class="badge badge-risk">{{ item.get('risk_level', '-') }}</span>
+                    <span class="badge badge-change {{ 'positive' if item.get('price_change_percent', 0) >= 0 else 'negative' }}">
+                        {{ '%+.2f' | format(item.get('price_change_percent', 0)) }}%
+                    </span>
+                </div>
+                {% if item.get('technical_analysis', {}).get('chan_theory') %}
+                <div class="card-detail">
+                    📈 趋势: {{ item.get('technical_analysis', {}).get('trend', '-') }} | 
+                    RSI: {{ '%.1f' | format(item.get('technical_analysis', {}).get('rsi', 0)) }} |
+                    缠论: {{ item.get('technical_analysis', {}).get('chan_theory', {}).get('current_trend', '-') }}
+                </div>
+                {% endif %}
+                {% if item.get('recommendation') %}
+                <div class="card-recommendation">
+                    💡 {{ item.get('recommendation', '') }}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty">暂无现货数据</div>
+        {% endif %}
+    </section>
+
+    <!-- 永续合约 -->
+    <section class="section">
+        <div class="section-header">
+            <span class="icon">⚡</span>
+            <h2>永续合约</h2>
+            <span class="count">{{ futures_items|length }}</span>
+        </div>
+        {% if futures_items %}
+            {% for item in futures_items %}
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-symbol">{{ item.get('symbol', '-') }}</div>
+                    <div class="card-price">${{ '%.4f' | format(item.get('current_price', 0)) }}</div>
+                </div>
+                <div class="card-metrics">
+                    <span class="badge badge-score">评分: {{ '%.0f' | format(item.get('opportunity_score', 0)) }}</span>
+                    <span class="badge badge-risk">{{ item.get('risk_level', '-') }}</span>
+                    <span class="badge badge-change {{ 'positive' if item.get('price_change_percent', 0) >= 0 else 'negative' }}">
+                        {{ '%+.2f' | format(item.get('price_change_percent', 0)) }}%
+                    </span>
+                </div>
+                {% if item.get('technical_analysis', {}).get('chan_theory') %}
+                <div class="card-detail">
+                    📈 趋势: {{ item.get('technical_analysis', {}).get('trend', '-') }} | 
+                    RSI: {{ '%.1f' | format(item.get('technical_analysis', {}).get('rsi', 0)) }} |
+                    缠论: {{ item.get('technical_analysis', {}).get('chan_theory', {}).get('current_trend', '-') }}
+                </div>
+                {% endif %}
+                {% if item.get('recommendation') %}
+                <div class="card-recommendation">
+                    💡 {{ item.get('recommendation', '') }}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty">暂无合约数据</div>
+        {% endif %}
+    </section>
+
+    <!-- Alpha机会 -->
+    <section class="section">
+        <div class="section-header">
+            <span class="icon">🚀</span>
+            <h2>Alpha新币机会</h2>
+            <span class="count">{{ alpha_items|length }}</span>
+        </div>
+        {% if alpha_items %}
+            {% for item in alpha_items %}
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-symbol">{{ item.get('symbol', '-') }}</div>
+                    <div class="card-price">${{ '%.4f' | format(item.get('current_price', 0)) }}</div>
+                </div>
+                <div class="card-metrics">
+                    <span class="badge badge-score">评分: {{ '%.0f' | format(item.get('opportunity_score', 0)) }}</span>
+                    <span class="badge badge-risk">{{ item.get('risk_level', '-') }}</span>
+                    <span class="badge badge-change {{ 'positive' if item.get('price_change_percent', 0) >= 0 else 'negative' }}">
+                        {{ '%+.2f' | format(item.get('price_change_percent', 0)) }}%
+                    </span>
+                </div>
+                {% if item.get('technical_analysis', {}).get('chan_theory') %}
+                <div class="card-detail">
+                    📈 趋势: {{ item.get('technical_analysis', {}).get('trend', '-') }} | 
+                    RSI: {{ '%.1f' | format(item.get('technical_analysis', {}).get('rsi', 0)) }} |
+                    缠论: {{ item.get('technical_analysis', {}).get('chan_theory', {}).get('current_trend', '-') }}
+                </div>
+                {% endif %}
+                {% if item.get('recommendation') %}
+                <div class="card-recommendation">
+                    💡 {{ item.get('recommendation', '') }}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty">暂无Alpha机会</div>
+        {% endif %}
+    </section>
+
+    <footer class="footer">
+        ⚠️ 投资有风险，数据仅供参考，不构成投资建议
+    </footer>
+
+    <script>
+        // 自动刷新（可选）
+        // setInterval(() => location.reload(), 60000);
+    </script>
+</body>
+</html>
+

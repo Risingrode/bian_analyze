@@ -4,6 +4,7 @@ LLM 接入管理
 支持：
 - DeepSeek（OpenAI 兼容）
 - Qwen Max（阿里云 DashScope 兼容模式）
+- Grok（xAI - OpenAI 兼容）
 
 使用：
   在 config/config.yaml 中配置 llm.*
@@ -19,7 +20,7 @@ class LLMManager:
         self.cfg = config.get('llm', {})
         self.enabled = bool(self.cfg.get('enabled', False))
         self.logger = logging.getLogger(__name__)
-        self.provider_priority: List[str] = self.cfg.get('provider_priority', ['qwen', 'deepseek'])
+        self.provider_priority: List[str] = self.cfg.get('provider_priority', ['grok', 'qwen', 'deepseek'])
 
         # 延迟导入 openai 以避免无依赖报错
         self._openai = None
@@ -74,7 +75,9 @@ class LLMManager:
         last_error = None
         for provider in self.provider_priority:
             try:
-                if provider.lower().startswith('qwen') or provider.lower() == 'qwen':
+                if provider.lower().startswith('grok') or provider.lower() == 'grok':
+                    reply = self._call_grok(messages)
+                elif provider.lower().startswith('qwen') or provider.lower() == 'qwen':
                     reply = self._call_qwen(messages)
                 elif provider.lower().startswith('deepseek') or provider.lower() == 'deepseek':
                     reply = self._call_deepseek(messages)
@@ -107,6 +110,19 @@ class LLMManager:
         model = cfg.get('model', 'qwen-max')
         if not api_key:
             raise RuntimeError('Qwen API Key 未配置')
+        client = oc.OpenAI(api_key=api_key, base_url=base_url)
+        resp = client.chat.completions.create(model=model, messages=messages, temperature=0.3)
+        return resp.choices[0].message.content.strip()
+    
+    def _call_grok(self, messages: List[Dict]) -> str:
+        """调用xAI的Grok模型"""
+        oc = self._get_openai()
+        cfg = self.cfg.get('grok', {})
+        api_key = cfg.get('api_key') or os.getenv('XAI_API_KEY') or os.getenv('GROK_API_KEY')
+        base_url = cfg.get('base_url', 'https://api.x.ai/v1')
+        model = cfg.get('model', 'grok-beta')
+        if not api_key:
+            raise RuntimeError('Grok API Key 未配置')
         client = oc.OpenAI(api_key=api_key, base_url=base_url)
         resp = client.chat.completions.create(model=model, messages=messages, temperature=0.3)
         return resp.choices[0].message.content.strip()

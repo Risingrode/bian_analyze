@@ -1,0 +1,226 @@
+# 币安API配置 - 必填
+binance:
+  api_key: "YOUR_BINANCE_API_KEY"  # 在币安官网申请
+  api_secret: "YOUR_BINANCE_API_SECRET"
+  testnet: false  # 是否使用测试网
+
+# Redis配置 - 可选
+redis:
+  host: "localhost"
+  port: 6379
+  db: 0
+  password: null
+
+# MongoDB配置 - 可选，用于长期存储
+mongodb:
+  enabled: false
+  uri: "mongodb://localhost:27017/"
+  database: "binance_analyzer"
+
+# 邮件报警配置（QQ邮箱）- 推荐配置
+email:
+  enabled: true  # 改为true启用
+  smtp_server: "smtp.qq.com"
+  smtp_port: 465
+  use_ssl: true
+  username: "YOUR_QQ_EMAIL@qq.com"  # 你的QQ邮箱
+  password: "YOUR_QQ_AUTH_CODE"     # QQ邮箱授权码（不是密码！）
+  from_addr: "YOUR_QQ_EMAIL@qq.com" # 发送地址
+  to_addrs:                          # 收件人列表
+    - "RECIPIENT_EMAIL@example.com"
+
+# 监控配置
+monitoring:
+  # 自动发现所有USDT现货与UM永续（推荐开启）
+  auto_spot: true
+  auto_futures: true
+  # 可选：仅取按24h成交额排序前N个
+  top_n_by_volume: 200
+
+  # 也可以手动指定（会与自动发现结果合并）
+  spot_symbols: []
+  futures_symbols: []
+
+  # Alpha新币监控
+  alpha_monitoring:
+    enabled: true
+    min_volume_usdt: 1000000  # 最小24h成交量
+    min_price_change: 5.0     # 最小价格变动百分比
+  
+  # K线周期
+  intervals:
+    - "1m"
+    - "5m"
+    - "15m"
+    - "1h"
+    - "4h"
+    - "1d"
+  
+  # 更新间隔（秒）
+  update_interval: 60
+
+# 技术指标参数
+indicators:
+  # 移动平均线
+  ma_periods: [7, 25, 99, 200]
+  
+  # RSI参数
+  rsi_period: 14
+  rsi_overbought: 70
+  rsi_oversold: 30
+  
+  # MACD参数
+  macd:
+    fast_period: 12
+    slow_period: 26
+    signal_period: 9
+  
+  # 布林带参数
+  bollinger_bands:
+    period: 20
+    std_dev: 2
+  
+  # ATR参数
+  atr_period: 14
+  
+  # KDJ参数
+  kdj:
+    n: 9
+    m1: 3
+    m2: 3
+
+# 报警规则 - 专注投资机会
+alerts:
+  # 【新增】暴涨暴跌报警 - 高优先级
+  extreme_moves:
+    enabled: true
+    big_pump_threshold: 15.0    # 大涨阈值 15%
+    big_dump_threshold: -15.0   # 大跌阈值 -15%
+    significant_move: 7.0       # 显著波动 7%
+  
+  # 投资机会报警
+  opportunities:
+    enabled: true
+    min_score: 60               # 最低机会评分
+    max_risk: "中风险"          # 最高可接受风险
+  
+  # 突破报警
+  breakout:
+    enabled: true
+    volume_confirmation: true   # 需要成交量确认
+  
+  # 成交量异常
+  volume:
+    enabled: true
+    spike_multiplier: 2.0       # 成交量是平均值的2倍以上
+
+  # 异常波动（ATR%）
+  volatility:
+    enabled: true
+    atr_percent_threshold: 5.0   # ATR/价格 * 100 超过5%即告警
+  
+  # 合约特殊情况
+  futures_alerts:
+    enabled: true
+    funding_rate_threshold: 0.1  # 资金费率阈值 0.1%
+    long_short_extreme: 3.0      # 多空比极值
+  
+  # 报警冷却时间（秒）
+  cooldown_high_priority: 900   # 高优先级 15分钟
+  cooldown_normal: 1800         # 普通优先级 30分钟
+
+# 数据存储
+storage:
+  retention_days: 30  # 保留历史数据天数
+  compress: true      # 数据压缩
+
+# Web仪表盘配置
+dashboard:
+  enabled: true
+  host: "0.0.0.0"
+  port: 8050
+  debug: false
+  title: "币安行情分析系统 - 暗黑版"
+  heavy_refresh_sec: 90
+
+# Database (SQLite)
+database:
+  enabled: true
+  engine: sqlite
+  path: "data/market.db"
+
+# 【新增】LLM AI 配置（Grok, DeepSeek & Qwen）
+llm:
+  enabled: false  # 改为true启用AI分析
+  provider_priority: ["grok", "qwen", "deepseek"]  # 优先使用Grok
+  
+  # xAI Grok - 强大的AI分析能力（推荐）
+  grok:
+    api_key: "YOUR_GROK_API_KEY"  # 或设置环境变量 XAI_API_KEY
+    base_url: "https://api.x.ai/v1"
+    model: "grok-beta"  # 或 grok-2-latest
+  
+  # DeepSeek
+  deepseek:
+    api_key: "YOUR_DEEPSEEK_API_KEY"  # 或设置环境变量 DEEPSEEK_API_KEY
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-chat"
+  
+  # 阿里通义千问
+  qwen:
+    api_key: "YOUR_QWEN_API_KEY"  # 或设置环境变量 DASHSCOPE_API_KEY
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: "qwen-max"
+
+# 【新增】推特监控配置
+twitter:
+  enabled: false  # 需要Twitter API才能启用
+  api_key: "YOUR_TWITTER_API_KEY"
+  api_secret: "YOUR_TWITTER_API_SECRET"
+  bearer_token: "YOUR_TWITTER_BEARER_TOKEN"
+  monitor_accounts:  # 监控的重要账号
+    - "elonmusk"
+    - "cz_binance"
+    - "VitalikButerin"
+    - "justinsuntron"
+    - "APompliano"
+    - "CryptoCobain"
+    - "100trillionUSD"
+    - "woonomic"
+  check_interval: 300  # 检查间隔（秒）
+
+# 日志配置
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  file: "logs/binance_analyzer.log"
+  max_bytes: 10485760  # 10MB
+  backup_count: 5
+
+# ============================================
+# 快速配置指南
+# ============================================
+#
+# 1. 必填项：
+#    - binance.api_key
+#    - binance.api_secret
+#    - email.username
+#    - email.password (QQ邮箱授权码)
+#    - email.to_addrs
+#
+# 2. 推荐启用：
+#    - llm.enabled = true
+#    - llm.grok.api_key (获得AI分析)
+#
+# 3. 可选启用：
+#    - twitter.enabled = true (需要Twitter API)
+#
+# 4. 获取QQ邮箱授权码：
+#    https://service.mail.qq.com/cgi-bin/help?subtype=1&&id=28&&no=1001256
+#
+# 5. 申请API密钥：
+#    - 币安: https://www.binance.com/cn/my/settings/api-management
+#    - Grok: https://x.ai/
+#    - Twitter: https://developer.twitter.com/
+#
+# ============================================
+

@@ -1,6 +1,7 @@
 """
 技术指标分析模块
 包含各种技术指标的计算和分析
+新增：缠论指标（笔、线段、中枢）
 """
 
 import pandas as pd
@@ -369,9 +370,207 @@ class TechnicalAnalyzer:
             'obv_trend': obv_trend
         }
     
+    def find_fractals(self, data: pd.DataFrame) -> pd.DataFrame:
+        """
+        缠论：识别分型（顶分型、底分型）
+        
+        Args:
+            data: K线数据，包含high、low列
+            
+        Returns:
+            包含分型标记的DataFrame
+        """
+        high = data['high']
+        low = data['low']
+        
+        fractals = pd.DataFrame(index=data.index)
+        fractals['top_fractal'] = False
+        fractals['bottom_fractal'] = False
+        
+        # 至少需要3根K线才能识别分型
+        for i in range(1, len(data) - 1):
+            # 顶分型：中间高点高于两边
+            if high.iloc[i] > high.iloc[i-1] and high.iloc[i] > high.iloc[i+1]:
+                if low.iloc[i] > low.iloc[i-1] and low.iloc[i] > low.iloc[i+1]:
+                    fractals.iloc[i, fractals.columns.get_loc('top_fractal')] = True
+            
+            # 底分型：中间低点低于两边
+            if low.iloc[i] < low.iloc[i-1] and low.iloc[i] < low.iloc[i+1]:
+                if high.iloc[i] < high.iloc[i-1] and high.iloc[i] < high.iloc[i+1]:
+                    fractals.iloc[i, fractals.columns.get_loc('bottom_fractal')] = True
+        
+        return fractals
+    
+    def calculate_chan_strokes(self, data: pd.DataFrame) -> List[Dict]:
+        """
+        缠论：计算笔
+        笔是由顶分型和底分型连接而成的线段
+        
+        Args:
+            data: K线数据
+            
+        Returns:
+            笔的列表，每个笔包含起点、终点、方向
+        """
+        fractals = self.find_fractals(data)
+        
+        strokes = []
+        last_fractal_idx = None
+        last_fractal_type = None
+        
+        for i in range(len(fractals)):
+            if fractals['top_fractal'].iloc[i]:
+                if last_fractal_type == 'bottom':
+                    # 形成向上笔
+                    strokes.append({
+                        'start_idx': last_fractal_idx,
+                        'end_idx': i,
+                        'direction': 'up',
+                        'start_price': data['low'].iloc[last_fractal_idx],
+                        'end_price': data['high'].iloc[i],
+                        'strength': data['high'].iloc[i] - data['low'].iloc[last_fractal_idx]
+                    })
+                last_fractal_idx = i
+                last_fractal_type = 'top'
+                
+            elif fractals['bottom_fractal'].iloc[i]:
+                if last_fractal_type == 'top':
+                    # 形成向下笔
+                    strokes.append({
+                        'start_idx': last_fractal_idx,
+                        'end_idx': i,
+                        'direction': 'down',
+                        'start_price': data['high'].iloc[last_fractal_idx],
+                        'end_price': data['low'].iloc[i],
+                        'strength': data['high'].iloc[last_fractal_idx] - data['low'].iloc[i]
+                    })
+                last_fractal_idx = i
+                last_fractal_type = 'bottom'
+        
+        return strokes
+    
+    def find_chan_pivots(self, strokes: List[Dict]) -> List[Dict]:
+        """
+        缠论：识别中枢
+        中枢是市场价格的重叠区间
+        
+        Args:
+            strokes: 笔的列表
+            
+        Returns:
+            中枢列表
+        """
+        if len(strokes) < 3:
+            return []
+        
+        pivots = []
+        
+        # 寻找至少3笔重叠的区间
+        for i in range(len(strokes) - 2):
+            stroke1 = strokes[i]
+            stroke2 = strokes[i + 1]
+            stroke3 = strokes[i + 2]
+            
+            # 获取价格区间
+            prices1 = sorted([stroke1['start_price'], stroke1['end_price']])
+            prices2 = sorted([stroke2['start_price'], stroke2['end_price']])
+            prices3 = sorted([stroke3['start_price'], stroke3['end_price']])
+            
+            # 计算重叠区间
+            overlap_low = max(prices1[0], prices2[0], prices3[0])
+            overlap_high = min(prices1[1], prices2[1], prices3[1])
+            
+            # 如果有重叠，则形成中枢
+            if overlap_high > overlap_low:
+                pivots.append({
+                    'start_idx': i,
+                    'end_idx': i + 2,
+                    'low': overlap_low,
+                    'high': overlap_high,
+                    'center': (overlap_low + overlap_high) / 2,
+                    'width': overlap_high - overlap_low
+                })
+        
+        return pivots
+    
+    def analyze_chan_theory(self, data: pd.DataFrame) -> Dict:
+        """
+        缠论综合分析
+        
+        Args:
+            data: K线数据
+            
+        Returns:
+            缠论分析结果
+        """
+        try:
+            # 识别分型
+            fractals = self.find_fractals(data)
+            top_fractals_count = fractals['top_fractal'].sum()
+            bottom_fractals_count = fractals['bottom_fractal'].sum()
+            
+            # 计算笔
+            strokes = self.calculate_chan_strokes(data)
+            
+            # 识别中枢
+            pivots = self.find_chan_pivots(strokes)
+            
+            # 当前趋势分析
+            current_trend = "震荡"
+            if len(strokes) >= 2:
+                last_stroke = strokes[-1]
+                prev_stroke = strokes[-2] if len(strokes) > 1 else None
+                
+                if last_stroke['direction'] == 'up' and last_stroke['strength'] > 0:
+                    if prev_stroke and prev_stroke['direction'] == 'up':
+                        current_trend = "强势上涨"
+                    else:
+                        current_trend = "向上"
+                elif last_stroke['direction'] == 'down' and last_stroke['strength'] > 0:
+                    if prev_stroke and prev_stroke['direction'] == 'down':
+                        current_trend = "强势下跌"
+                    else:
+                        current_trend = "向下"
+            
+            # 中枢强度分析
+            pivot_strength = "无中枢"
+            if pivots:
+                latest_pivot = pivots[-1]
+                current_price = data['close'].iloc[-1]
+                
+                if current_price > latest_pivot['high']:
+                    pivot_strength = "向上突破中枢"
+                elif current_price < latest_pivot['low']:
+                    pivot_strength = "向下突破中枢"
+                else:
+                    pivot_strength = "中枢震荡"
+            
+            return {
+                'top_fractals': int(top_fractals_count),
+                'bottom_fractals': int(bottom_fractals_count),
+                'strokes_count': len(strokes),
+                'pivots_count': len(pivots),
+                'current_trend': current_trend,
+                'pivot_strength': pivot_strength,
+                'last_stroke': strokes[-1] if strokes else None,
+                'last_pivot': pivots[-1] if pivots else None
+            }
+        except Exception as e:
+            self.logger.warning(f"缠论分析失败: {e}")
+            return {
+                'top_fractals': 0,
+                'bottom_fractals': 0,
+                'strokes_count': 0,
+                'pivots_count': 0,
+                'current_trend': "未知",
+                'pivot_strength': "分析失败",
+                'last_stroke': None,
+                'last_pivot': None
+            }
+    
     def comprehensive_analysis(self, data: pd.DataFrame) -> Dict:
         """
-        综合分析
+        综合分析（含缠论）
         
         Args:
             data: K线数据
@@ -411,6 +610,9 @@ class TechnicalAnalyzer:
         # 成交量分析
         volume_analysis = self.analyze_volume(data)
         
+        # 缠论分析
+        chan_analysis = self.analyze_chan_theory(data)
+        
         # 信号生成
         signals = self.generate_signals(data)
         combined_signal = signals['combined_signal'].iloc[-1]
@@ -437,6 +639,7 @@ class TechnicalAnalyzer:
             'support_levels': sr_levels['support'],
             'resistance_levels': sr_levels['resistance'],
             'volume_analysis': volume_analysis,
+            'chan_theory': chan_analysis,
             'combined_signal': combined_signal,
             'suggestion': suggestion
         }

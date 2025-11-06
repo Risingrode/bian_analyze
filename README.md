@@ -1,10 +1,76 @@
-# 🚀 币安智能分析系统
+# 🚀 币安智能分析系统 - 暗黑版 v2.0 🌙
 
 一个功能强大的加密货币市场分析系统，集成了技术分析、机器学习预测、量化策略、风险管理等多种专业分析工具。
 
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Status](https://img.shields.io/badge/Status-Production-success.svg)
+
+---
+
+## 🆕 v2.0 重大升级
+
+### ✨ 新增功能
+
+1. **缠论技术分析** 📈
+   - 自动识别分型（顶分型/底分型）
+   - 计算笔和线段
+   - 识别中枢区间
+   - 趋势判断与突破分析
+
+2. **暴涨暴跌预警** 🚨
+   - 实时监控15%以上涨跌幅
+   - QQ邮箱即时通知
+   - 智能冷却机制
+   - 成交量确认
+
+3. **推特情绪监控** 🐦
+   - 监控币圈重要KOL
+   - 自动提取币种符号
+   - 情绪分析（看涨/看跌/中性）
+   - 市场信号汇总
+
+4. **Grok AI分析** 🤖
+   - 集成xAI的Grok模型
+   - 深度市场解读
+   - 智能交易建议
+   - 支持多AI模型切换
+
+5. **暗黑模式界面** 🌙
+   - 全新精美UI设计
+   - 完美适配移动端
+   - 专业交易体验
+   - 无K线图，专注数据
+
+6. **分类管理** 📂
+   - 现货市场独立展示
+   - 永续合约独立展示
+   - Alpha新币独立展示
+   - 一目了然的数据结构
+
+### 📖 使用文档
+
+- [升级说明](UPGRADE_NOTES.md) - 详细的新功能介绍
+- [使用指南](使用指南.md) - 完整的使用教程
+- [配置示例](config/config.example.yaml) - 快速配置模板
+
+### 🚀 快速开始
+
+```bash
+# 1. 复制配置文件
+cp config/config.example.yaml config/config.yaml
+
+# 2. 编辑配置（填入API密钥）
+vim config/config.yaml
+
+# 3. 启动Web界面
+./start_web.sh
+
+# 4. 访问界面
+# 浏览器打开: http://localhost:8080
+```
+
+---
 
 ## ✨ 核心功能
 

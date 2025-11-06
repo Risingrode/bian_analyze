@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Callable
 import logging
 from binance.client import Client
-from binance.streams import ThreadedWebsocketManager
+# from binance.streams import ThreadedWebsocketManager  # 已弃用，使用自定义 WebSocket 客户端
 import pandas as pd
 import redis
 
@@ -24,19 +24,23 @@ except Exception:  # running as module
 class BinanceDataCollector:
     """币安数据采集器"""
     
-    def __init__(self, api_key: str, api_secret: str, redis_client: redis.Redis = None, db=None):
+    def __init__(self, api_key: str = None, api_secret: str = None, redis_client: redis.Redis = None, db=None):
         """
         初始化币安客户端
         
         Args:
-            api_key: API密钥
-            api_secret: API密钥
+            api_key: API密钥（可选，市场数据不需要）
+            api_secret: API密钥（可选，市场数据不需要）
             redis_client: Redis客户端实例
+        
+        注意：币安的市场数据API是完全免费和公开的，不需要API密钥
+        只有交易、账户查询等功能才需要密钥
         """
-        self.client = Client(api_key, api_secret, requests_params={'timeout': 10})
+        # 市场数据不需要密钥，传入None或空字符串都可以
+        self.client = Client(api_key or '', api_secret or '', requests_params={'timeout': 10})
         self.redis = redis_client
         self.db = db
-        self.twm = None
+        # self.twm = None  # ThreadedWebsocketManager 已弃用
         self.spot_ws = None
         self.logger = logging.getLogger(__name__)
         self.websocket_callbacks = {}
@@ -255,39 +259,12 @@ class BinanceDataCollector:
         self.websocket_callbacks[socket_key] = process_message
         self.logger.info(f"已启动{symbol} {interval}K线WebSocket(Spot)")
     
-    def start_trade_socket(self, symbol: str, callback: Callable):
-        """启动交易WebSocket"""
-        if not self.twm:
-            self.twm = ThreadedWebsocketManager(
-                api_key=self.client.API_KEY,
-                api_secret=self.client.API_SECRET
-            )
-            self.twm.start()
-        
-        socket_key = f"{symbol}_trade"
-        
-        def process_message(msg):
-            """处理交易消息"""
-            if msg['e'] == 'trade':
-                data = {
-                    'symbol': msg['s'],
-                    'price': float(msg['p']),
-                    'quantity': float(msg['q']),
-                    'timestamp': datetime.fromtimestamp(msg['T'] / 1000),
-                    'is_buyer_maker': msg['m']
-                }
-                
-                # 缓存到Redis
-                if self.redis:
-                    key = f"trade:{symbol}"
-                    self.redis.lpush(key, json.dumps(data, default=str))
-                    self.redis.ltrim(key, 0, 9999)  # 保留最新10000条
-                
-                callback(data)
-        
-        self.twm.start_trade_socket(callback=process_message, symbol=symbol)
-        self.websocket_callbacks[socket_key] = process_message
-        self.logger.info(f"已启动{symbol}交易WebSocket")
+    # 注释：start_trade_socket 方法已弃用
+    # 原因：python-binance 1.0.20+ 版本已移除 ThreadedWebsocketManager
+    # 如需 trade 流，需在 AsyncSpotWSClient 中实现 subscribe_trade 方法
+    # def start_trade_socket(self, symbol: str, callback: Callable):
+    #     """启动交易WebSocket（已弃用）"""
+    #     pass
     
     def start_ticker_socket(self, symbol: str, callback: Callable):
         """启动ticker WebSocket"""
@@ -304,8 +281,8 @@ class BinanceDataCollector:
     
     def stop_all_sockets(self):
         """停止所有WebSocket连接"""
-        if self.twm:
-            self.twm.stop()
+        # if self.twm:  # ThreadedWebsocketManager 已弃用
+        #     self.twm.stop()
         if self.spot_ws:
             self.spot_ws.stop()
         self.logger.info("已停止所有WebSocket连接")

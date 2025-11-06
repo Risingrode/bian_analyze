@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #0a0e17;
+            --bg-card: #1a1f2e;
+            --bg-hover: #242938;
+            --text-primary: #e8eaed;
+            --text-secondary: #9aa0a6;
+            --border-color: #2d3142;
+            --green: #00c853;
+            --red: #ff1744;
+            --blue: #2962ff;
+            --yellow: #ffd600;
+            --orange: #ff6d00;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a1f2e 0%, #2d3142 100%);
+            padding: 1.5rem 2rem;
+            border-bottom: 2px solid var(--border-color);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .header-content {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #2962ff, #00c853);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .update-info {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+
+        .scanning-badge {
+            background: var(--orange);
+            color: white;
+            padding: 0.25rem 0.75rem;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 2rem auto;
+            padding: 0 2rem;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            padding: 1.25rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: var(--blue);
+        }
+
+        .ranking-table {
+            background: var(--bg-card);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        thead {
+            background: #242938;
+            position: sticky;
+            top: 88px;
+            z-index: 10;
+        }
+
+        th {
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th.text-right, td.text-right {
+            text-align: right;
+        }
+
+        th.text-center, td.text-center {
+            text-align: center;
+        }
+
+        tbody tr {
+            border-bottom: 1px solid var(--border-color);
+            transition: background 0.2s;
+        }
+
+        tbody tr:hover {
+            background: var(--bg-hover);
+        }
+
+        td {
+            padding: 1rem;
+            font-size: 0.9rem;
+        }
+
+        .rank {
+            font-weight: 700;
+            font-size: 1.1rem;
+            color: var(--blue);
+        }
+
+        .rank.top-1 {
+            color: #ffd700;
+            font-size: 1.3rem;
+        }
+
+        .rank.top-2 {
+            color: #c0c0c0;
+            font-size: 1.2rem;
+        }
+
+        .rank.top-3 {
+            color: #cd7f32;
+            font-size: 1.15rem;
+        }
+
+        .symbol {
+            font-weight: 700;
+            font-size: 1.05rem;
+            color: var(--text-primary);
+        }
+
+        .price {
+            font-family: 'Monaco', 'Courier New', monospace;
+            color: var(--text-primary);
+        }
+
+        .change-positive {
+            color: var(--green);
+            font-weight: 600;
+        }
+
+        .change-negative {
+            color: var(--red);
+            font-weight: 600;
+        }
+
+        .score {
+            display: inline-block;
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.95rem;
+        }
+
+        .score-high {
+            background: rgba(0, 200, 83, 0.2);
+            color: var(--green);
+            border: 1px solid var(--green);
+        }
+
+        .score-medium {
+            background: rgba(255, 214, 0, 0.2);
+            color: var(--yellow);
+            border: 1px solid var(--yellow);
+        }
+
+        .score-low {
+            background: rgba(255, 23, 68, 0.2);
+            color: var(--red);
+            border: 1px solid var(--red);
+        }
+
+        .trend-badge {
+            display: inline-block;
+            padding: 0.25rem 0.6rem;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .trend-up {
+            background: rgba(0, 200, 83, 0.15);
+            color: var(--green);
+        }
+
+        .trend-down {
+            background: rgba(255, 23, 68, 0.15);
+            color: var(--red);
+        }
+
+        .trend-neutral {
+            background: rgba(153, 160, 166, 0.15);
+            color: var(--text-secondary);
+        }
+
+        .signals {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            max-width: 300px;
+        }
+
+        .signal-tag {
+            font-size: 0.75rem;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            background: rgba(41, 98, 255, 0.15);
+            color: var(--blue);
+            white-space: nowrap;
+        }
+
+        .recommendation {
+            font-weight: 600;
+            padding: 0.3rem 0.7rem;
+            border-radius: 6px;
+            display: inline-block;
+        }
+
+        .rec-strong {
+            background: rgba(0, 200, 83, 0.2);
+            color: var(--green);
+        }
+
+        .rec-good {
+            background: rgba(0, 200, 83, 0.15);
+            color: var(--green);
+        }
+
+        .rec-neutral {
+            background: rgba(255, 214, 0, 0.2);
+            color: var(--yellow);
+        }
+
+        .rec-caution {
+            background: rgba(255, 109, 0, 0.2);
+            color: var(--orange);
+        }
+
+        .rec-risk {
+            background: rgba(255, 23, 68, 0.2);
+            color: var(--red);
+        }
+
+        .footer {
+            text-align: center;
+            padding: 2rem;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 1200px) {
+            .signals {
+                max-width: 200px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .container {
+                padding: 0 1rem;
+            }
+
+            table {
+                font-size: 0.8rem;
+            }
+
+            th, td {
+                padding: 0.75rem 0.5rem;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .auto-refresh {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-content">
+            <h1>🏆 {{ title }}</h1>
+            <div class="update-info">
+                {% if is_scanning %}
+                <span class="scanning-badge">扫描中...</span>
+                {% endif %}
+                <span>更新时间: {{ update_time }}</span>
+                <span class="auto-refresh">⟳ 自动刷新</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">总币种数</div>
+                <div class="stat-value">{{ total_count }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Top 显示</div>
+                <div class="stat-value">{{ coins|length }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">更新状态</div>
+                <div class="stat-value" style="font-size: 1.2rem;">
+                    {% if is_scanning %}⏳ 扫描中{% else %}✅ 就绪{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="ranking-table">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="text-center">排名</th>
+                        <th>币种</th>
+                        <th class="text-right">价格</th>
+                        <th class="text-right">24h涨跌</th>
+                        <th class="text-right">成交量</th>
+                        <th class="text-center">潜力评分</th>
+                        <th class="text-center">风险评分</th>
+                        <th class="text-center">趋势</th>
+                        <th class="text-center">动量</th>
+                        <th class="text-center">RSI</th>
+                        <th>信号</th>
+                        <th class="text-center">建议</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for coin in coins %}
+                    <tr>
+                        <td class="text-center">
+                            <span class="rank {% if coin.rank == 1 %}top-1{% elif coin.rank == 2 %}top-2{% elif coin.rank == 3 %}top-3{% endif %}">
+                                {{ coin.rank }}
+                            </span>
+                        </td>
+                        <td>
+                            <span class="symbol">{{ coin.symbol }}</span>
+                        </td>
+                        <td class="text-right price">{{ coin.price }}</td>
+                        <td class="text-right {% if coin.change_24h >= 0 %}change-positive{% else %}change-negative{% endif %}">
+                            {{ "%+.2f"|format(coin.change_24h) }}%
+                        </td>
+                        <td class="text-right">{{ coin.volume_24h }}</td>
+                        <td class="text-center">
+                            <span class="score {% if coin.potential_score >= 70 %}score-high{% elif coin.potential_score >= 50 %}score-medium{% else %}score-low{% endif %}">
+                                {{ "%.0f"|format(coin.potential_score) }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span class="score {% if coin.risk_score <= 40 %}score-high{% elif coin.risk_score <= 60 %}score-medium{% else %}score-low{% endif %}">
+                                {{ "%.0f"|format(coin.risk_score) }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span class="trend-badge {% if '上涨' in coin.trend %}trend-up{% elif '下跌' in coin.trend %}trend-down{% else %}trend-neutral{% endif %}">
+                                {{ coin.trend }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span class="trend-badge {% if coin.momentum == '强' %}trend-up{% elif coin.momentum == '弱' %}trend-down{% else %}trend-neutral{% endif %}">
+                                {{ coin.momentum }}
+                            </span>
+                        </td>
+                        <td class="text-center">{{ "%.0f"|format(coin.rsi) }}</td>
+                        <td>
+                            <div class="signals">
+                                {% for signal in coin.signals[:3] %}
+                                <span class="signal-tag">{{ signal }}</span>
+                                {% endfor %}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <span class="recommendation 
+                                {% if coin.recommendation == '强烈推荐' %}rec-strong
+                                {% elif coin.recommendation == '推荐' %}rec-good
+                                {% elif coin.recommendation == '适度关注' %}rec-neutral
+                                {% elif coin.recommendation == '谨慎' %}rec-caution
+                                {% else %}rec-risk
+                                {% endif %}">
+                                {{ coin.recommendation }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="footer">
+        <p>💡 数据每5分钟自动更新 | 仅供参考，不构成投资建议</p>
+        <p style="margin-top: 0.5rem; font-size: 0.85rem;">
+            潜力评分：综合趋势、技术指标、成交量等多维度分析 (0-100分，越高越好)<br>
+            风险评分：波动率、RSI超买、价格偏离等风险因素 (0-100分，越低越好)
+        </p>
+    </div>
+
+    <script>
+        // 自动刷新
+        setInterval(() => {
+            location.reload();
+        }, 60000); // 每60秒刷新一次
+    </script>
+</body>
+</html>
+

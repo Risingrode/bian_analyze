@@ -287,7 +287,7 @@ class BinanceAnalyzer:
         dashboard = Dashboard(self, self.config)
         dashboard.run(
             host=dashboard_config.get('host', '0.0.0.0'),
-            port=dashboard_config.get('port', 8050),
+            port=dashboard_config.get('port', 8080),
             debug=dashboard_config.get('debug', False)
         )
     

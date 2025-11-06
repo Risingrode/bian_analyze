@@ -673,7 +673,7 @@ class Dashboard:
             self.logger.error(f"报警流程失败: {e}")
         return alerts
 
-    def run(self, host: str = '0.0.0.0', port: int = 8050, debug: bool = False):
+    def run(self, host: str = '0.0.0.0', port: int = 8080, debug: bool = False):
         """运行仪表盘"""
         self.logger.info(f"启动Web仪表盘: http://{host}:{port}")
         self.app.run_server(host=host, port=port, debug=debug)

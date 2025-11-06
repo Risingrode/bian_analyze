@@ -384,7 +384,7 @@ email:
 dashboard:
   enabled: true
   host: 0.0.0.0
-  port: 8050
+  port: 8080
   debug: false
 
 # 日志配置
@@ -403,7 +403,7 @@ logging:
 python src/main.py --mode dashboard
 ```
 
-访问：http://localhost:8050
+访问：http://localhost:8080
 
 #### 2. 实时监控模式
 

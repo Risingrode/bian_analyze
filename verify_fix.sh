@@ -166,7 +166,7 @@ if [[ $REST_TEST == SUCCESS:* ]] && { [[ $WS_TEST == *SUCCESS:* ]] || [[ $WS_TES
     echo -e "${BLUE}下一步:${NC}"
     echo -e "  1. 运行系统: ${GREEN}./run.sh${NC}"
     echo -e "  2. 选择模式: ${GREEN}1) Web仪表盘${NC}"
-    echo -e "  3. 访问界面: ${GREEN}http://localhost:8050${NC}"
+    echo -e "  3. 访问界面: ${GREEN}http://localhost:8080${NC}"
     echo -e "  4. 启用实时: ${GREEN}勾选 '实时WebSocket'${NC}"
     echo ""
     echo -e "${BLUE}文档:${NC}"

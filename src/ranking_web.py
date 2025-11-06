@@ -198,12 +198,24 @@ def index():
                     symbol = coin.get('symbol', 'UNKNOWN')
                     price = coin.get('price', 0)
                     
+                    # 格式化价格显示
+                    if price > 1:
+                        price_display = f"{price:.4f}".rstrip('0').rstrip('.')
+                    elif price > 0.01:
+                        price_display = f"{price:.6f}".rstrip('0').rstrip('.')
+                    elif price > 0:
+                        price_display = f"{price:.8f}".rstrip('0').rstrip('.')
+                    else:
+                        price_display = 'N/A'
+                    
                     formatted_data.append({
                         'rank': i,
                         'symbol': symbol.replace('USDT', ''),
-                        'price': f"{price:.8f}".rstrip('0').rstrip('.') if price > 0 else 'N/A',
+                        'price': price_display,
+                        'price_raw': price,  # 用于排序
                         'change_24h': coin.get('change_24h', 0),
                         'volume_24h': f"{coin.get('volume_24h', 0) / 1_000_000:.2f}M",
+                        'volume_raw': coin.get('volume_24h', 0) / 1_000_000,  # 用于排序
                         'potential_score': coin.get('potential_score', 0),
                         'risk_score': coin.get('risk_score', 0),
                         'trend': coin.get('trend', '未知'),

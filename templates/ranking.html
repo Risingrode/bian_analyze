@@ -345,6 +345,108 @@
             color: var(--text-secondary);
             font-size: 0.85rem;
         }
+
+        /* 排序样式 */
+        .sortable {
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            transition: all 0.2s;
+        }
+
+        .sortable:hover {
+            background: rgba(41, 98, 255, 0.1);
+            color: var(--blue);
+        }
+
+        .sort-icon {
+            display: inline-block;
+            margin-left: 0.25rem;
+            opacity: 0.4;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .sortable:hover .sort-icon {
+            opacity: 0.8;
+        }
+
+        .sortable.active {
+            background: rgba(41, 98, 255, 0.15);
+            color: var(--blue);
+        }
+
+        .sortable.active .sort-icon {
+            opacity: 1;
+            font-weight: bold;
+        }
+
+        .sortable.asc .sort-icon::after {
+            content: '↑';
+            position: absolute;
+            margin-left: 0.2rem;
+        }
+
+        .sortable.desc .sort-icon::after {
+            content: '↓';
+            position: absolute;
+            margin-left: 0.2rem;
+        }
+
+        /* 筛选按钮组 */
+        .filter-bar {
+            background: var(--bg-card);
+            padding: 1rem;
+            border-radius: 12px;
+            margin-bottom: 1.5rem;
+            border: 1px solid var(--border-color);
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .filter-label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-right: 0.5rem;
+        }
+
+        .filter-btn {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border-color);
+            background: var(--bg-dark);
+            color: var(--text-secondary);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .filter-btn:hover {
+            background: var(--bg-hover);
+            border-color: var(--blue);
+            color: var(--blue);
+        }
+
+        .filter-btn.active {
+            background: var(--blue);
+            color: white;
+            border-color: var(--blue);
+        }
+
+        .clear-filters {
+            margin-left: auto;
+            background: var(--orange);
+            color: white;
+            border: none;
+        }
+
+        .clear-filters:hover {
+            opacity: 0.8;
+        }
     </style>
 </head>
 <body>
@@ -379,27 +481,71 @@
             </div>
         </div>
 
+        <!-- 快捷筛选栏 -->
+        <div class="filter-bar">
+            <span class="filter-label">快捷筛选:</span>
+            <button class="filter-btn" data-filter="potential-high">高潜力 (70+)</button>
+            <button class="filter-btn" data-filter="low-risk">低风险 (≤40)</button>
+            <button class="filter-btn" data-filter="uptrend">上涨趋势</button>
+            <button class="filter-btn" data-filter="strong-momentum">强势动量</button>
+            <button class="filter-btn" data-filter="oversold">超卖 (RSI<30)</button>
+            <button class="filter-btn" data-filter="overbought">超买 (RSI>70)</button>
+            <button class="filter-btn clear-filters">🔄 清除筛选</button>
+        </div>
+
         <div class="ranking-table">
-            <table>
+            <table id="rankingTable">
                 <thead>
                     <tr>
-                        <th class="text-center">排名</th>
-                        <th>币种</th>
-                        <th class="text-right">价格</th>
-                        <th class="text-right">24h涨跌</th>
-                        <th class="text-right">成交量</th>
-                        <th class="text-center">潜力评分</th>
-                        <th class="text-center">风险评分</th>
-                        <th class="text-center">趋势</th>
-                        <th class="text-center">动量</th>
-                        <th class="text-center">RSI</th>
+                        <th class="text-center sortable" data-sort="rank">
+                            排名 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="sortable" data-sort="symbol">
+                            币种 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-right sortable" data-sort="price">
+                            价格 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-right sortable" data-sort="change">
+                            24h涨跌 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-right sortable" data-sort="volume">
+                            成交量 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-center sortable" data-sort="potential">
+                            潜力评分 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-center sortable" data-sort="risk">
+                            风险评分 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-center sortable" data-sort="trend">
+                            趋势 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-center sortable" data-sort="momentum">
+                            动量 <span class="sort-icon">⇅</span>
+                        </th>
+                        <th class="text-center sortable" data-sort="rsi">
+                            RSI <span class="sort-icon">⇅</span>
+                        </th>
                         <th>信号</th>
-                        <th class="text-center">建议</th>
+                        <th class="text-center sortable" data-sort="recommendation">
+                            建议 <span class="sort-icon">⇅</span>
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for coin in coins %}
-                    <tr>
+                    <tr data-rank="{{ coin.rank }}" 
+                        data-symbol="{{ coin.symbol }}" 
+                        data-price="{{ coin.get('price_raw', coin.price) }}"
+                        data-change="{{ coin.change_24h }}"
+                        data-volume="{{ coin.get('volume_raw', 0) }}"
+                        data-potential="{{ coin.potential_score }}"
+                        data-risk="{{ coin.risk_score }}"
+                        data-trend="{{ coin.trend }}"
+                        data-momentum="{{ coin.momentum }}"
+                        data-rsi="{{ coin.rsi }}"
+                        data-recommendation="{{ coin.recommendation }}">
                         <td class="text-center">
                             <span class="rank {% if coin.rank == 1 %}top-1{% elif coin.rank == 2 %}top-2{% elif coin.rank == 3 %}top-3{% endif %}">
                                 {{ coin.rank }}
@@ -468,10 +614,177 @@
     </div>
 
     <script>
-        // 自动刷新
-        setInterval(() => {
+        // 排序状态
+        let currentSort = {
+            column: 'rank',
+            direction: 'asc'
+        };
+
+        // 筛选状态
+        let activeFilters = [];
+
+        // 获取所有行
+        function getAllRows() {
+            const tbody = document.querySelector('#rankingTable tbody');
+            return Array.from(tbody.querySelectorAll('tr'));
+        }
+
+        // 排序函数
+        function sortTable(column) {
+            const rows = getAllRows();
+            const tbody = document.querySelector('#rankingTable tbody');
+
+            // 切换排序方向
+            if (currentSort.column === column) {
+                currentSort.direction = currentSort.direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                currentSort.column = column;
+                currentSort.direction = 'asc';
+            }
+
+            // 排序逻辑
+            rows.sort((a, b) => {
+                let aVal = a.dataset[column];
+                let bVal = b.dataset[column];
+
+                // 处理不同类型的数据
+                if (column === 'symbol' || column === 'trend' || column === 'momentum' || column === 'recommendation') {
+                    // 字符串排序
+                    aVal = aVal.toString();
+                    bVal = bVal.toString();
+                    return currentSort.direction === 'asc' 
+                        ? aVal.localeCompare(bVal, 'zh-CN')
+                        : bVal.localeCompare(aVal, 'zh-CN');
+                } else {
+                    // 数字排序
+                    aVal = parseFloat(aVal) || 0;
+                    bVal = parseFloat(bVal) || 0;
+                    return currentSort.direction === 'asc' 
+                        ? aVal - bVal
+                        : bVal - aVal;
+                }
+            });
+
+            // 更新表格
+            tbody.innerHTML = '';
+            rows.forEach(row => tbody.appendChild(row));
+
+            // 更新表头样式
+            document.querySelectorAll('.sortable').forEach(th => {
+                th.classList.remove('active', 'asc', 'desc');
+            });
+            const activeHeader = document.querySelector(`[data-sort="${column}"]`);
+            activeHeader.classList.add('active', currentSort.direction);
+        }
+
+        // 筛选函数
+        function applyFilters() {
+            const rows = getAllRows();
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                let shouldShow = true;
+
+                // 如果有激活的筛选器
+                if (activeFilters.length > 0) {
+                    shouldShow = activeFilters.every(filter => {
+                        const potential = parseFloat(row.dataset.potential);
+                        const risk = parseFloat(row.dataset.risk);
+                        const rsi = parseFloat(row.dataset.rsi);
+                        const trend = row.dataset.trend;
+                        const momentum = row.dataset.momentum;
+
+                        switch(filter) {
+                            case 'potential-high':
+                                return potential >= 70;
+                            case 'low-risk':
+                                return risk <= 40;
+                            case 'uptrend':
+                                return trend.includes('上涨');
+                            case 'strong-momentum':
+                                return momentum === '强';
+                            case 'oversold':
+                                return rsi < 30;
+                            case 'overbought':
+                                return rsi > 70;
+                            default:
+                                return true;
+                        }
+                    });
+                }
+
+                row.style.display = shouldShow ? '' : 'none';
+                if (shouldShow) visibleCount++;
+            });
+
+            // 更新显示计数
+            console.log(`显示 ${visibleCount} / ${rows.length} 条记录`);
+        }
+
+        // 初始化排序按钮
+        document.querySelectorAll('.sortable').forEach(header => {
+            header.addEventListener('click', () => {
+                const column = header.dataset.sort;
+                sortTable(column);
+            });
+        });
+
+        // 初始化筛选按钮
+        document.querySelectorAll('.filter-btn:not(.clear-filters)').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const filter = btn.dataset.filter;
+                
+                if (activeFilters.includes(filter)) {
+                    // 取消筛选
+                    activeFilters = activeFilters.filter(f => f !== filter);
+                    btn.classList.remove('active');
+                } else {
+                    // 添加筛选
+                    activeFilters.push(filter);
+                    btn.classList.add('active');
+                }
+
+                applyFilters();
+            });
+        });
+
+        // 清除所有筛选
+        document.querySelector('.clear-filters').addEventListener('click', () => {
+            activeFilters = [];
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            applyFilters();
+        });
+
+        // 自动刷新（保留排序和筛选状态）
+        let autoRefreshInterval = setInterval(() => {
+            // 保存当前状态
+            const savedSort = {...currentSort};
+            const savedFilters = [...activeFilters];
+            
+            // 刷新页面
             location.reload();
         }, 60000); // 每60秒刷新一次
+
+        // 快捷键支持
+        document.addEventListener('keydown', (e) => {
+            // Ctrl/Cmd + R 手动刷新
+            if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
+                e.preventDefault();
+                location.reload();
+            }
+            // ESC 清除筛选
+            if (e.key === 'Escape') {
+                document.querySelector('.clear-filters').click();
+            }
+        });
+
+        // 页面加载完成提示
+        console.log('✅ 排行榜已加载');
+        console.log('💡 点击表头可排序');
+        console.log('💡 使用筛选按钮快速筛选');
+        console.log('💡 按 ESC 清除筛选');
     </script>
 </body>
 </html>

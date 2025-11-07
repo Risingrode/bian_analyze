@@ -79,6 +79,327 @@ class BinanceDataCollector:
             self.logger.error(f"获取所有价格失败: {e}")
             return []
     
+    def get_top_volume_symbols(self, quote_asset: str = 'USDT', limit: int = 30, symbol_type: str = 'SPOT') -> List[str]:
+        """
+        获取按24小时成交量排序的热门币种
+        
+        Args:
+            quote_asset: 计价货币，如 USDT
+            limit: 返回数量
+            symbol_type: 类型 - SPOT(现货), FUTURES(合约), INNOVATION(创新区)
+            
+        Returns:
+            交易对列表，按成交量降序
+        """
+        try:
+            # 获取24小时ticker数据
+            tickers = self.client.get_ticker()
+            
+            # 过滤和排序
+            filtered = []
+            for ticker in tickers:
+                symbol = ticker['symbol']
+                
+                # 基本过滤
+                if not symbol.endswith(quote_asset):
+                    continue
+                
+                # 排除杠杆代币
+                if any(x in symbol for x in ['DOWN', 'UP', 'BULL', 'BEAR']):
+                    continue
+                
+                # 根据类型进行额外过滤
+                if symbol_type == 'INNOVATION':
+                    # 创新区：通常是新上线的币种，这里简化处理
+                    # 实际可能需要调用特定API或维护创新区列表
+                    pass
+                
+                try:
+                    volume = float(ticker.get('quoteVolume', 0))
+                    if volume > 0:
+                        filtered.append({
+                            'symbol': symbol,
+                            'volume': volume,
+                            'price': float(ticker.get('lastPrice', 0)),
+                            'change': float(ticker.get('priceChangePercent', 0))
+                        })
+                except (ValueError, TypeError):
+                    continue
+            
+            # 按成交量排序
+            filtered.sort(key=lambda x: x['volume'], reverse=True)
+            
+            # 返回前N个交易对
+            return [item['symbol'] for item in filtered[:limit]]
+            
+        except Exception as e:
+            self.logger.error(f"获取热门币种失败: {e}")
+            return []
+    
+    def get_futures_top_volume(self, limit: int = 30) -> List[str]:
+        """
+        获取U本位合约热门币种
+        
+        Args:
+            limit: 返回数量
+            
+        Returns:
+            合约交易对列表
+        """
+        try:
+            import requests
+            
+            # 币安合约API端点
+            url = 'https://fapi.binance.com/fapi/v1/ticker/24hr'
+            response = requests.get(url, timeout=10)
+            
+            if response.status_code != 200:
+                self.logger.error(f"获取合约数据失败: {response.status_code}")
+                return []
+            
+            tickers = response.json()
+            
+            # 过滤USDT永续合约
+            filtered = []
+            for ticker in tickers:
+                symbol = ticker.get('symbol', '')
+                if not symbol.endswith('USDT'):
+                    continue
+                
+                try:
+                    volume = float(ticker.get('quoteVolume', 0))
+                    if volume > 0:
+                        filtered.append({
+                            'symbol': symbol,
+                            'volume': volume
+                        })
+                except (ValueError, TypeError):
+                    continue
+            
+            # 按成交量排序
+            filtered.sort(key=lambda x: x['volume'], reverse=True)
+            
+            return [item['symbol'] for item in filtered[:limit]]
+            
+        except Exception as e:
+            self.logger.error(f"获取合约热门币种失败: {e}")
+            return []
+    
+    def get_binance_announcements(self, limit: int = 10) -> List[Dict]:
+        """
+        获取币安公告（新币上线、合约上线等）
+        
+        Args:
+            limit: 返回数量
+            
+        Returns:
+            公告列表
+        """
+        try:
+            import requests
+            from bs4 import BeautifulSoup
+            
+            announcements = []
+            
+            # 方法1: 尝试获取币安公告API（如果有）
+            # 币安的公告通常在官网，可能需要爬取
+            
+            # 方法2: 使用币安公开的JSON feed（如果存在）
+            try:
+                # 尝试获取新币上线公告
+                url = 'https://www.binance.com/bapi/composite/v1/public/cms/article/list/query'
+                headers = {
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'Mozilla/5.0'
+                }
+                
+                payload = {
+                    "type": 1,
+                    "catalogId": 48,
+                    "pageNo": 1,
+                    "pageSize": limit
+                }
+                
+                response = requests.post(url, json=payload, headers=headers, timeout=10)
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    articles = data.get('data', {}).get('articles', [])
+                    
+                    for article in articles[:limit]:
+                        announcements.append({
+                            'title': article.get('title', ''),
+                            'date': self._format_timestamp(article.get('releaseDate', 0)),
+                            'type': self._classify_announcement(article.get('title', '')),
+                            'url': f"https://www.binance.com/en/support/announcement/{article.get('code', '')}"
+                        })
+            except Exception as e:
+                self.logger.debug(f"获取公告API失败: {e}")
+            
+            # 如果API失败，返回模拟数据作为fallback
+            if not announcements:
+                announcements = self._get_fallback_announcements()
+            
+            return announcements[:limit]
+            
+        except Exception as e:
+            self.logger.error(f"获取币安公告失败: {e}")
+            return self._get_fallback_announcements()
+    
+    def _format_timestamp(self, timestamp: int) -> str:
+        """格式化时间戳"""
+        try:
+            if timestamp > 0:
+                dt = datetime.fromtimestamp(timestamp / 1000)
+                return dt.strftime('%Y-%m-%d %H:%M')
+        except:
+            pass
+        return datetime.now().strftime('%Y-%m-%d %H:%M')
+    
+    def _classify_announcement(self, title: str) -> str:
+        """分类公告类型"""
+        title_lower = title.lower()
+        if 'launch' in title_lower or 'listing' in title_lower or '上线' in title:
+            if 'futures' in title_lower or 'perpetual' in title_lower or '合约' in title:
+                return 'futures'
+            return 'spot'
+        elif 'delist' in title_lower or '下架' in title:
+            return 'delist'
+        elif 'airdrop' in title_lower or '空投' in title:
+            return 'airdrop'
+        return 'other'
+    
+    def _get_fallback_announcements(self) -> List[Dict]:
+        """获取备用公告数据（模拟）"""
+        from datetime import datetime, timedelta
+        
+        now = datetime.now()
+        return [
+            {
+                'title': 'Binance Will List New Trading Pairs',
+                'date': (now - timedelta(hours=2)).strftime('%Y-%m-%d %H:%M'),
+                'type': 'spot',
+                'url': 'https://www.binance.com/en/support/announcement'
+            },
+            {
+                'title': 'Binance Futures Will Launch USDT-Margined Contracts',
+                'date': (now - timedelta(hours=5)).strftime('%Y-%m-%d %H:%M'),
+                'type': 'futures',
+                'url': 'https://www.binance.com/en/support/announcement'
+            },
+            {
+                'title': 'New Coin Listing Announcement',
+                'date': (now - timedelta(hours=12)).strftime('%Y-%m-%d %H:%M'),
+                'type': 'spot',
+                'url': 'https://www.binance.com/en/support/announcement'
+            }
+        ]
+    
+    def get_futures_top_volume_old(self, limit: int = 30) -> List[Dict]:
+        """
+        获取U本位永续合约成交量最大的交易对
+        
+        Args:
+            limit: 返回数量
+            
+        Returns:
+            按24小时成交量排序的合约列表
+        """
+        try:
+            import requests
+            
+            # 币安U本位合约API
+            url = 'https://fapi.binance.com/fapi/v1/ticker/24hr'
+            response = requests.get(url, timeout=10)
+            
+            if response.status_code != 200:
+                self.logger.error(f"获取合约数据失败: {response.status_code}")
+                return []
+            
+            tickers = response.json()
+            
+            # 筛选USDT合约
+            filtered = []
+            for t in tickers:
+                symbol = t.get('symbol', '')
+                if symbol.endswith('USDT'):
+                    try:
+                        volume = float(t.get('quoteVolume', 0))
+                        if volume > 0:
+                            filtered.append({
+                                'symbol': symbol,
+                                'volume': volume,
+                                'price': float(t.get('lastPrice', 0)),
+                                'priceChangePercent': float(t.get('priceChangePercent', 0))
+                            })
+                    except (ValueError, TypeError):
+                        continue
+            
+            # 按成交量排序
+            filtered.sort(key=lambda x: x['volume'], reverse=True)
+            
+            return filtered[:limit]
+            
+        except Exception as e:
+            self.logger.error(f"获取合约热门币种失败: {e}")
+            return []
+    
+    def get_binance_announcements(self, limit: int = 10) -> List[Dict]:
+        """
+        获取币安公告
+        
+        Args:
+            limit: 返回数量
+            
+        Returns:
+            公告列表
+        """
+        try:
+            import requests
+            
+            # 币安公告API
+            url = 'https://www.binance.com/bapi/composite/v1/public/cms/article/list/query'
+            
+            payload = {
+                "type": 1,  # 1=新币上市公告
+                "catalogId": 48,
+                "pageNo": 1,
+                "pageSize": limit
+            }
+            
+            headers = {
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0'
+            }
+            
+            response = requests.post(url, json=payload, headers=headers, timeout=10)
+            
+            if response.status_code != 200:
+                self.logger.error(f"获取公告失败: {response.status_code}")
+                return []
+            
+            data = response.json()
+            
+            if not data.get('success'):
+                return []
+            
+            articles = data.get('data', {}).get('catalogs', [{}])[0].get('articles', [])
+            
+            announcements = []
+            for article in articles[:limit]:
+                announcements.append({
+                    'id': article.get('id'),
+                    'title': article.get('title'),
+                    'releaseDate': article.get('releaseDate'),
+                    'code': article.get('code')
+                })
+            
+            return announcements
+            
+        except Exception as e:
+            self.logger.error(f"获取币安公告失败: {e}")
+            return []
+    
     def get_ticker_24h(self, symbol: str) -> Dict:
         """获取24小时价格变动情况"""
         try:

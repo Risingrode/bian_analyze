@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>市场分析 - {{ title }}</title>
+    <link rel="stylesheet" href="/static/main.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- 侧边导航栏 -->
+    <nav class="sidebar">
+        <div class="sidebar-header">
+            <h2>🚀 币安分析</h2>
+        </div>
+        <ul class="sidebar-menu">
+            <li>
+                <a href="/dashboard">
+                    <span class="icon">📊</span>
+                    <span class="text">仪表盘</span>
+                </a>
+            </li>
+            <li>
+                <a href="/ranking">
+                    <span class="icon">🏆</span>
+                    <span class="text">排行榜</span>
+                </a>
+            </li>
+            <li class="active">
+                <a href="/market">
+                    <span class="icon">📈</span>
+                    <span class="text">市场分析</span>
+                </a>
+            </li>
+            <li>
+                <a href="/alerts">
+                    <span class="icon">🔔</span>
+                    <span class="text">智能预警</span>
+                </a>
+            </li>
+            <li>
+                <a href="/settings">
+                    <span class="icon">⚙️</span>
+                    <span class="text">设置</span>
+                </a>
+            </li>
+        </ul>
+        <div class="sidebar-footer">
+            <div class="status-indicator">
+                <span class="status-dot {% if is_scanning %}scanning{% else %}ready{% endif %}"></span>
+                <span class="status-text">{% if is_scanning %}扫描中{% else %}就绪{% endif %}</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容区域 -->
+    <main class="main-content">
+        <!-- 顶部栏 -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <h1>📈 市场分析</h1>
+                <span class="subtitle">整体趋势 · 相关性分析</span>
+            </div>
+            <div class="topbar-right">
+                <div class="update-time">
+                    <span class="label">更新时间:</span>
+                    <span class="value">{{ update_time }}</span>
+                </div>
+                <button class="refresh-btn" onclick="refreshData()">
+                    <span>⟳</span> 刷新
+                </button>
+            </div>
+        </header>
+
+        <!-- 市场概览 -->
+        <section class="market-overview">
+            <div class="overview-card">
+                <div class="overview-icon bullish">🐂</div>
+                <div class="overview-content">
+                    <div class="overview-label">看涨币种</div>
+                    <div class="overview-value">{{ market_stats.bullish_count }}</div>
+                    <div class="overview-percent">{{ "%.1f"|format(market_stats.bullish_percent) }}%</div>
+                </div>
+            </div>
+
+            <div class="overview-card">
+                <div class="overview-icon neutral">➡️</div>
+                <div class="overview-content">
+                    <div class="overview-label">中性币种</div>
+                    <div class="overview-value">{{ market_stats.neutral_count }}</div>
+                    <div class="overview-percent">{{ "%.1f"|format(market_stats.neutral_percent) }}%</div>
+                </div>
+            </div>
+
+            <div class="overview-card">
+                <div class="overview-icon bearish">🐻</div>
+                <div class="overview-content">
+                    <div class="overview-label">看跌币种</div>
+                    <div class="overview-value">{{ market_stats.bearish_count }}</div>
+                    <div class="overview-percent">{{ "%.1f"|format(market_stats.bearish_percent) }}%</div>
+                </div>
+            </div>
+
+            <div class="overview-card sentiment">
+                <div class="overview-content">
+                    <div class="overview-label">市场情绪</div>
+                    <div class="sentiment-gauge">
+                        <div class="gauge-bg"></div>
+                        <div class="gauge-fill" style="width: {{ market_stats.sentiment_score }}%;"></div>
+                        <div class="gauge-label">{{ market_stats.sentiment_label }}</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 主要内容 -->
+        <div class="market-grid">
+            <!-- 市场热图 -->
+            <div class="card large">
+                <div class="card-header">
+                    <h3>🗺️ 市场热图</h3>
+                    <div class="legend">
+                        <span class="legend-item hot">🔥 热门</span>
+                        <span class="legend-item warm">📊 活跃</span>
+                        <span class="legend-item cool">❄️ 冷清</span>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="heatmap">
+                        {% for coin in top_coins %}
+                        <div class="heatmap-cell" 
+                             style="background: {% if coin.change_24h > 5 %}rgba(0, 200, 83, {{ (coin.change_24h / 20)|min(1) }}){% elif coin.change_24h < -5 %}rgba(255, 23, 68, {{ (-coin.change_24h / 20)|min(1) }}){% else %}rgba(255, 214, 0, 0.3){% endif %};"
+                             onclick="viewDetail('{{ coin.symbol }}')"
+                             title="{{ coin.symbol }}: {{ '%+.2f'|format(coin.change_24h) }}%">
+                            <div class="cell-symbol">{{ coin.symbol }}</div>
+                            <div class="cell-change">{{ "%+.1f"|format(coin.change_24h) }}%</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- 涨跌分布 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>📊 涨跌分布</h3>
+                </div>
+                <div class="card-body">
+                    <canvas id="distributionChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 成交量TOP10 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>💰 成交量 TOP 10</h3>
+                </div>
+                <div class="card-body">
+                    <canvas id="volumeChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 潜力分析 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>⭐ 潜力分析</h3>
+                </div>
+                <div class="card-body">
+                    <canvas id="potentialChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 风险分析 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>⚠️ 风险分析</h3>
+                </div>
+                <div class="card-body">
+                    <canvas id="riskChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 相关性矩阵 -->
+            <div class="card large">
+                <div class="card-header">
+                    <h3>🔗 币种相关性</h3>
+                    <span class="subtitle">Top 10 币种相关性分析</span>
+                </div>
+                <div class="card-body">
+                    <div class="correlation-matrix">
+                        <table class="matrix-table">
+                            <thead>
+                                <tr>
+                                    <th></th>
+                                    {% for coin in correlation_coins %}
+                                    <th>{{ coin }}</th>
+                                    {% endfor %}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for i, coin in enumerate(correlation_coins) %}
+                                <tr>
+                                    <th>{{ coin }}</th>
+                                    {% for j in range(correlation_coins|length) %}
+                                    <td class="corr-cell" style="background: rgba({% if correlation_matrix[i][j] > 0 %}0, 200, 83{% else %}255, 23, 68{% endif %}, {{ (correlation_matrix[i][j]|abs * 0.8)|round(2) }});">
+                                        {{ "%.2f"|format(correlation_matrix[i][j]) }}
+                                    </td>
+                                    {% endfor %}
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 趋势统计 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>📈 趋势统计</h3>
+                </div>
+                <div class="card-body">
+                    <div class="trend-stats">
+                        <div class="trend-stat-item">
+                            <div class="stat-icon up">↗️</div>
+                            <div class="stat-content">
+                                <div class="stat-label">强势上涨</div>
+                                <div class="stat-value">{{ trend_stats.strong_up }}</div>
+                            </div>
+                        </div>
+                        <div class="trend-stat-item">
+                            <div class="stat-icon slight-up">↗</div>
+                            <div class="stat-content">
+                                <div class="stat-label">温和上涨</div>
+                                <div class="stat-value">{{ trend_stats.slight_up }}</div>
+                            </div>
+                        </div>
+                        <div class="trend-stat-item">
+                            <div class="stat-icon neutral">→</div>
+                            <div class="stat-content">
+                                <div class="stat-label">震荡整理</div>
+                                <div class="stat-value">{{ trend_stats.neutral }}</div>
+                            </div>
+                        </div>
+                        <div class="trend-stat-item">
+                            <div class="stat-icon slight-down">↘</div>
+                            <div class="stat-content">
+                                <div class="stat-label">温和下跌</div>
+                                <div class="stat-value">{{ trend_stats.slight_down }}</div>
+                            </div>
+                        </div>
+                        <div class="trend-stat-item">
+                            <div class="stat-icon down">↘️</div>
+                            <div class="stat-content">
+                                <div class="stat-label">强势下跌</div>
+                                <div class="stat-value">{{ trend_stats.strong_down }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <style>
+        /* 市场概览 */
+        .market-overview {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .overview-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1.5rem;
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+        }
+
+        .overview-icon {
+            font-size: 3rem;
+            width: 70px;
+            height: 70px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .overview-icon.bullish { background: rgba(0, 200, 83, 0.2); }
+        .overview-icon.neutral { background: rgba(255, 214, 0, 0.2); }
+        .overview-icon.bearish { background: rgba(255, 23, 68, 0.2); }
+
+        .overview-content {
+            flex: 1;
+        }
+
+        .overview-label {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .overview-value {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+
+        .overview-percent {
+            font-size: 0.9rem;
+            color: var(--blue);
+            font-weight: 600;
+        }
+
+        .overview-card.sentiment {
+            grid-column: span 1;
+        }
+
+        .sentiment-gauge {
+            position: relative;
+            height: 60px;
+        }
+
+        .gauge-bg {
+            height: 30px;
+            background: var(--bg-dark);
+            border-radius: 15px;
+            margin-bottom: 0.5rem;
+        }
+
+        .gauge-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 30px;
+            background: linear-gradient(90deg, var(--red), var(--yellow), var(--green));
+            border-radius: 15px;
+            transition: width 1s ease;
+        }
+
+        .gauge-label {
+            text-align: center;
+            font-weight: 700;
+            font-size: 1.1rem;
+            margin-top: 0.5rem;
+        }
+
+        /* 市场网格 */
+        .market-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 2rem;
+        }
+
+        .card.large {
+            grid-column: span 2;
+        }
+
+        /* 热图 */
+        .legend {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.85rem;
+        }
+
+        .legend-item {
+            padding: 0.25rem 0.75rem;
+            background: var(--bg-dark);
+            border-radius: 12px;
+        }
+
+        .heatmap {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 1rem;
+        }
+
+        .heatmap-cell {
+            aspect-ratio: 1;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+
+        .heatmap-cell:hover {
+            transform: scale(1.05);
+            border-color: var(--blue);
+            z-index: 10;
+        }
+
+        .cell-symbol {
+            font-weight: 700;
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .cell-change {
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        /* 相关性矩阵 */
+        .correlation-matrix {
+            overflow-x: auto;
+        }
+
+        .matrix-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .matrix-table th {
+            padding: 0.75rem;
+            background: var(--bg-dark);
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: 1px solid var(--border-color);
+        }
+
+        .corr-cell {
+            padding: 0.75rem;
+            text-align: center;
+            font-weight: 700;
+            border: 1px solid var(--border-color);
+            cursor: help;
+            transition: all 0.3s;
+        }
+
+        .corr-cell:hover {
+            transform: scale(1.1);
+            z-index: 10;
+            border-color: var(--blue);
+        }
+
+        /* 趋势统计 */
+        .trend-stats {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .trend-stat-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1rem;
+            background: var(--bg-dark);
+            border-radius: 8px;
+        }
+
+        .trend-stat-item .stat-icon {
+            font-size: 2rem;
+            width: 50px;
+            height: 50px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .stat-icon.up { background: rgba(0, 200, 83, 0.2); }
+        .stat-icon.slight-up { background: rgba(0, 200, 83, 0.1); }
+        .stat-icon.neutral { background: rgba(255, 214, 0, 0.2); }
+        .stat-icon.slight-down { background: rgba(255, 23, 68, 0.1); }
+        .stat-icon.down { background: rgba(255, 23, 68, 0.2); }
+
+        .stat-content {
+            flex: 1;
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.25rem;
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+
+        /* 响应式 */
+        @media (max-width: 1400px) {
+            .market-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .card.large {
+                grid-column: span 1;
+            }
+        }
+    </style>
+
+    <script>
+        // 图表数据
+        const distributionData = {{ distribution_data | tojson | safe }};
+        const volumeData = {{ volume_data | tojson | safe }};
+        const potentialData = {{ potential_data | tojson | safe }};
+        const riskData = {{ risk_data | tojson | safe }};
+
+        // 涨跌分布图
+        const distributionCtx = document.getElementById('distributionChart').getContext('2d');
+        new Chart(distributionCtx, {
+            type: 'bar',
+            data: {
+                labels: ['大跌', '下跌', '震荡', '上涨', '大涨'],
+                datasets: [{
+                    label: '币种数量',
+                    data: distributionData.values,
+                    backgroundColor: ['#ff1744', '#ff6d00', '#ffd600', '#00c853', '#00e676']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { mode: 'index', intersect: false }
+                },
+                scales: {
+                    x: { grid: { color: '#2d3142' }, ticks: { color: '#9aa0a6' } },
+                    y: { grid: { color: '#2d3142' }, ticks: { color: '#9aa0a6' } }
+                }
+            }
+        });
+
+        // 成交量图
+        const volumeCtx = document.getElementById('volumeChart').getContext('2d');
+        new Chart(volumeCtx, {
+            type: 'bar',
+            data: {
+                labels: volumeData.labels,
+                datasets: [{
+                    label: '成交量 (M)',
+                    data: volumeData.values,
+                    backgroundColor: '#2962ff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: 'y',
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    x: { grid: { color: '#2d3142' }, ticks: { color: '#9aa0a6' } },
+                    y: { grid: { color: '#2d3142' }, ticks: { color: '#9aa0a6' } }
+                }
+            }
+        });
+
+        // 潜力分析图
+        const potentialCtx = document.getElementById('potentialChart').getContext('2d');
+        new Chart(potentialCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['高潜力 (≥70)', '中潜力 (50-70)', '低潜力 (<50)'],
+                datasets: [{
+                    data: potentialData.values,
+                    backgroundColor: ['#00c853', '#ffd600', '#ff1744']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { color: '#e8eaed' } }
+                }
+            }
+        });
+
+        // 风险分析图
+        const riskCtx = document.getElementById('riskChart').getContext('2d');
+        new Chart(riskCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['低风险 (≤40)', '中风险 (40-60)', '高风险 (>60)'],
+                datasets: [{
+                    data: riskData.values,
+                    backgroundColor: ['#00c853', '#ffd600', '#ff1744']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { color: '#e8eaed' } }
+                }
+            }
+        });
+
+        // 刷新数据
+        function refreshData() {
+            location.reload();
+        }
+
+        // 查看详情
+        function viewDetail(symbol) {
+            window.location.href = `/coin/${symbol}`;
+        }
+    </script>
+</body>
+</html>
+

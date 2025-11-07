@@ -649,9 +649,73 @@ class SpotRankingEngine:
         else:
             return '谨慎'
     
-    def scan_and_rank(self, top_n: int = 100) -> List[Dict]:
+    def scan_and_rank_by_category(self, limit_per_category: int = 30) -> Dict[str, List[Dict]]:
         """
-        扫描并生成排行榜
+        按分类扫描和排名（现货/合约/创新区）
+        
+        Args:
+            limit_per_category: 每个分类的币种数量
+            
+        Returns:
+            分类结果字典 {'spot': [...], 'futures': [...], 'innovation': [...]}
+        """
+        results = {
+            'spot': [],
+            'futures': [],
+            'innovation': []
+        }
+        
+        try:
+            self.logger.info("=" * 80)
+            self.logger.info("🎯 开始分类扫描热门币种")
+            self.logger.info("=" * 80)
+            
+            # 1. 获取现货热门币种
+            self.logger.info(f"\n📊 [1/3] 获取现货热门币种 (Top {limit_per_category})...")
+            spot_symbols = self.client.get_top_volume_symbols(limit=limit_per_category, symbol_type='SPOT')
+            if spot_symbols:
+                self.logger.info(f"✓ 获取到 {len(spot_symbols)} 个现货币种")
+                for symbol in spot_symbols:
+                    analysis = self.analyze_single_coin(symbol)
+                    if analysis:
+                        analysis['category'] = 'SPOT'
+                        results['spot'].append(analysis)
+            
+            # 2. 获取合约热门币种
+            self.logger.info(f"\n📈 [2/3] 获取U本位合约热门币种 (Top {limit_per_category})...")
+            futures_symbols = self.client.get_futures_top_volume(limit=limit_per_category)
+            if futures_symbols:
+                self.logger.info(f"✓ 获取到 {len(futures_symbols)} 个合约币种")
+                for symbol in futures_symbols:
+                    analysis = self.analyze_single_coin(symbol)
+                    if analysis:
+                        analysis['category'] = 'FUTURES'
+                        results['futures'].append(analysis)
+            
+            # 3. 创新区（从现货中选择近期上线的）
+            self.logger.info(f"\n🌟 [3/3] 获取创新区币种 (Top {limit_per_category})...")
+            innovation_symbols = self.client.get_top_volume_symbols(limit=limit_per_category, symbol_type='INNOVATION')
+            if innovation_symbols:
+                self.logger.info(f"✓ 获取到 {len(innovation_symbols)} 个创新区币种")
+                for symbol in innovation_symbols:
+                    analysis = self.analyze_single_coin(symbol)
+                    if analysis:
+                        analysis['category'] = 'INNOVATION'
+                        results['innovation'].append(analysis)
+            
+            self.logger.info("\n" + "=" * 80)
+            self.logger.info(f"✅ 分类扫描完成！现货:{len(results['spot'])} 合约:{len(results['futures'])} 创新:{len(results['innovation'])}")
+            self.logger.info("=" * 80)
+            
+            return results
+            
+        except Exception as e:
+            self.logger.error(f"分类扫描失败: {e}", exc_info=True)
+            return results
+    
+    def scan_and_rank(self, top_n: int = 30) -> List[Dict]:
+        """
+        扫描并生成排行榜（简化版 - 只扫描热门币种）
         
         Args:
             top_n: 分析的币种数量
@@ -660,17 +724,19 @@ class SpotRankingEngine:
             按上涨潜力评分排序的币种列表
         """
         self.logger.info("=" * 60)
-        self.logger.info("开始扫描现货市场...")
+        self.logger.info(f"开始扫描现货市场 (Top {top_n} 热门币种)...")
         
-        # 1. 获取所有现货交易对
-        all_symbols = self.get_all_spot_symbols()
-        if not all_symbols:
-            self.logger.error("获取交易对失败")
+        # 1. 直接获取按成交量排序的热门币种
+        self.logger.info(f"获取Top {top_n}热门币种...")
+        hot_symbols = self.client.get_top_volume_symbols(limit=top_n, symbol_type='SPOT')
+        
+        if not hot_symbols:
+            self.logger.error("获取热门币种失败")
             return []
         
-        # 2. 按成交量筛选Top N
-        top_volume_symbols = self.get_top_by_volume(all_symbols, top_n)
-        symbols_to_analyze = [s[0] for s in top_volume_symbols]
+        # 2. 使用热门币种列表
+        top_volume_symbols = [(symbol, 0) for symbol in hot_symbols]
+        symbols_to_analyze = hot_symbols
         
         self.logger.info(f"准备分析 {len(symbols_to_analyze)} 个币种")
         

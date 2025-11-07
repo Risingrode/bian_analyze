@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ coin.symbol }} - 详情分析</title>
+    <link rel="stylesheet" href="/static/main.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- 侧边导航栏 -->
+    <nav class="sidebar">
+        <div class="sidebar-header">
+            <h2>🚀 币安分析</h2>
+        </div>
+        <ul class="sidebar-menu">
+            <li>
+                <a href="/dashboard">
+                    <span class="icon">📊</span>
+                    <span class="text">仪表盘</span>
+                </a>
+            </li>
+            <li>
+                <a href="/ranking">
+                    <span class="icon">🏆</span>
+                    <span class="text">排行榜</span>
+                </a>
+            </li>
+            <li>
+                <a href="/market">
+                    <span class="icon">📈</span>
+                    <span class="text">市场分析</span>
+                </a>
+            </li>
+            <li>
+                <a href="/alerts">
+                    <span class="icon">🔔</span>
+                    <span class="text">智能预警</span>
+                </a>
+            </li>
+            <li>
+                <a href="/settings">
+                    <span class="icon">⚙️</span>
+                    <span class="text">设置</span>
+                </a>
+            </li>
+        </ul>
+        <div class="sidebar-footer">
+            <div class="status-indicator">
+                <span class="status-dot ready"></span>
+                <span class="status-text">就绪</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容区域 -->
+    <main class="main-content">
+        <!-- 顶部栏 -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="back-btn" onclick="history.back()">← 返回</button>
+                <h1>{{ coin.symbol }}</h1>
+                <span class="subtitle">深度分析</span>
+            </div>
+            <div class="topbar-right">
+                <button class="refresh-btn" onclick="refreshData()">
+                    <span>⟳</span> 刷新
+                </button>
+            </div>
+        </header>
+
+        <!-- 核心指标卡片 -->
+        <section class="detail-metrics">
+            <div class="detail-card primary">
+                <div class="detail-icon">💰</div>
+                <div class="detail-content">
+                    <div class="detail-label">当前价格</div>
+                    <div class="detail-value">{{ coin.price }}</div>
+                    <div class="detail-change {% if coin.change_24h >= 0 %}positive{% else %}negative{% endif %}">
+                        {{ "%+.2f"|format(coin.change_24h) }}% (24H)
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-icon">📊</div>
+                <div class="detail-content">
+                    <div class="detail-label">潜力评分</div>
+                    <div class="detail-value">{{ "%.0f"|format(coin.potential_score) }}/100</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: {{ coin.potential_score }}%; background: {% if coin.potential_score >= 70 %}var(--green){% elif coin.potential_score >= 50 %}var(--yellow){% else %}var(--red){% endif %};"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-icon">⚠️</div>
+                <div class="detail-content">
+                    <div class="detail-label">风险评分</div>
+                    <div class="detail-value">{{ "%.0f"|format(coin.risk_score) }}/100</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: {{ coin.risk_score }}%; background: {% if coin.risk_score <= 40 %}var(--green){% elif coin.risk_score <= 60 %}var(--yellow){% else %}var(--red){% endif %};"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-icon">📈</div>
+                <div class="detail-content">
+                    <div class="detail-label">24H成交量</div>
+                    <div class="detail-value">{{ coin.volume_24h }}</div>
+                    <div class="detail-extra">排名: #{{ coin.rank }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 主要内容区 -->
+        <div class="detail-grid">
+            <!-- 价格图表 -->
+            <div class="card large">
+                <div class="card-header">
+                    <h3>📊 价格走势</h3>
+                    <div class="chart-controls">
+                        <button class="chart-btn active" data-period="1h">1H</button>
+                        <button class="chart-btn" data-period="4h">4H</button>
+                        <button class="chart-btn" data-period="1d">1D</button>
+                        <button class="chart-btn" data-period="1w">1W</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <canvas id="priceChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 技术指标 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>🎯 技术指标</h3>
+                </div>
+                <div class="card-body">
+                    <div class="indicator-list">
+                        <div class="indicator-item">
+                            <div class="indicator-label">
+                                <span class="indicator-name">RSI (14)</span>
+                                <span class="indicator-value">{{ "%.2f"|format(coin.rsi) }}</span>
+                            </div>
+                            <div class="indicator-bar">
+                                <div class="indicator-fill" style="width: {{ coin.rsi }}%; background: {% if coin.rsi < 30 %}var(--green){% elif coin.rsi > 70 %}var(--red){% else %}var(--blue){% endif %};"></div>
+                                <div class="indicator-markers">
+                                    <span style="left: 30%;">30</span>
+                                    <span style="left: 70%;">70</span>
+                                </div>
+                            </div>
+                            <div class="indicator-status">
+                                {% if coin.rsi < 30 %}超卖{% elif coin.rsi > 70 %}超买{% else %}正常{% endif %}
+                            </div>
+                        </div>
+
+                        <div class="indicator-item">
+                            <div class="indicator-label">
+                                <span class="indicator-name">MACD</span>
+                                <span class="indicator-value">{{ coin.macd_signal }}</span>
+                            </div>
+                            <div class="indicator-status-badge {% if '金叉' in coin.macd_signal %}positive{% elif '死叉' in coin.macd_signal %}negative{% else %}neutral{% endif %}">
+                                {{ coin.macd_signal }}
+                            </div>
+                        </div>
+
+                        <div class="indicator-item">
+                            <div class="indicator-label">
+                                <span class="indicator-name">趋势</span>
+                                <span class="indicator-value">{{ coin.trend }}</span>
+                            </div>
+                            <div class="indicator-status-badge {% if '上涨' in coin.trend %}positive{% elif '下跌' in coin.trend %}negative{% else %}neutral{% endif %}">
+                                {{ coin.trend }}
+                            </div>
+                        </div>
+
+                        <div class="indicator-item">
+                            <div class="indicator-label">
+                                <span class="indicator-name">动量</span>
+                                <span class="indicator-value">{{ coin.momentum }}</span>
+                            </div>
+                            <div class="indicator-status-badge {% if coin.momentum == '强' %}positive{% elif coin.momentum == '弱' %}negative{% else %}neutral{% endif %}">
+                                {{ coin.momentum }}
+                            </div>
+                        </div>
+
+                        <div class="indicator-item">
+                            <div class="indicator-label">
+                                <span class="indicator-name">均线位置</span>
+                                <span class="indicator-value">{{ coin.ma_position }}</span>
+                            </div>
+                            <div class="indicator-status-badge info">
+                                {{ coin.ma_position }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 支撑阻力 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>🎚️ 支撑与阻力</h3>
+                </div>
+                <div class="card-body">
+                    <div class="support-resistance">
+                        <div class="sr-item resistance">
+                            <div class="sr-label">阻力位</div>
+                            <div class="sr-value">{{ coin.resistance }}</div>
+                            <div class="sr-percent">+{{ "%.2f"|format((coin.get('resistance_raw', 0) / coin.get('price_raw', 1) - 1) * 100) }}%</div>
+                        </div>
+                        
+                        <div class="sr-current">
+                            <div class="sr-label">当前价格</div>
+                            <div class="sr-value current">{{ coin.price }}</div>
+                        </div>
+                        
+                        <div class="sr-item support">
+                            <div class="sr-label">支撑位</div>
+                            <div class="sr-value">{{ coin.support }}</div>
+                            <div class="sr-percent">{{ "%.2f"|format((coin.get('support_raw', 0) / coin.get('price_raw', 1) - 1) * 100) }}%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 交易信号 -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>💡 交易信号</h3>
+                </div>
+                <div class="card-body">
+                    <div class="signals-grid">
+                        {% for signal in coin.signals %}
+                        <div class="signal-item">
+                            <span class="signal-icon">●</span>
+                            <span class="signal-text">{{ signal }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- 投资建议 -->
+            <div class="card recommendation-card">
+                <div class="card-header">
+                    <h3>🎯 投资建议</h3>
+                </div>
+                <div class="card-body">
+                    <div class="recommendation-content">
+                        <div class="rec-badge-large rec-{{ coin.recommendation|replace('强烈推荐', 'strong')|replace('推荐', 'good')|replace('适度关注', 'neutral')|replace('谨慎', 'caution')|replace('观望', 'wait') }}">
+                            {{ coin.recommendation }}
+                        </div>
+                        <div class="rec-summary">
+                            <h4>综合分析：</h4>
+                            <ul>
+                                <li>潜力评分 {{ "%.0f"|format(coin.potential_score) }}分，{% if coin.potential_score >= 70 %}表现优秀{% elif coin.potential_score >= 50 %}表现一般{% else %}表现较差{% endif %}</li>
+                                <li>风险评分 {{ "%.0f"|format(coin.risk_score) }}分，风险{% if coin.risk_score <= 40 %}较低{% elif coin.risk_score <= 60 %}适中{% else %}较高{% endif %}</li>
+                                <li>当前趋势：{{ coin.trend }}，动量：{{ coin.momentum }}</li>
+                                <li>RSI指标：{{ "%.0f"|format(coin.rsi) }}，{% if coin.rsi < 30 %}处于超卖区{% elif coin.rsi > 70 %}处于超买区{% else %}处于正常区间{% endif %}</li>
+                            </ul>
+                        </div>
+                        <div class="rec-warning">
+                            <strong>⚠️ 风险提示：</strong> 加密货币市场波动较大，本分析仅供参考，不构成投资建议。请根据自身风险承受能力谨慎决策。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <style>
+        .back-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            margin-right: 1rem;
+            transition: all 0.3s;
+        }
+
+        .back-btn:hover {
+            background: var(--bg-hover);
+            border-color: var(--blue);
+        }
+
+        /* 详情指标卡片 */
+        .detail-metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .detail-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1.5rem;
+            display: flex;
+            gap: 1.5rem;
+            align-items: flex-start;
+        }
+
+        .detail-card.primary {
+            border-color: var(--blue);
+            background: linear-gradient(135deg, rgba(41, 98, 255, 0.1), var(--bg-card));
+        }
+
+        .detail-icon {
+            font-size: 2.5rem;
+        }
+
+        .detail-content {
+            flex: 1;
+        }
+
+        .detail-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .detail-value {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .detail-change {
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .detail-change.positive { color: var(--green); }
+        .detail-change.negative { color: var(--red); }
+
+        .detail-extra {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .progress-bar {
+            height: 8px;
+            background: var(--bg-dark);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            transition: width 1s ease;
+        }
+
+        /* 详情网格 */
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 2rem;
+        }
+
+        .card.large {
+            grid-column: span 2;
+        }
+
+        canvas {
+            max-height: 400px;
+        }
+
+        /* 技术指标 */
+        .indicator-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .indicator-item {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .indicator-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .indicator-name {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .indicator-value {
+            font-weight: 700;
+            color: var(--blue);
+        }
+
+        .indicator-bar {
+            height: 30px;
+            background: var(--bg-dark);
+            border-radius: 8px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .indicator-fill {
+            height: 100%;
+            transition: width 1s ease;
+        }
+
+        .indicator-markers {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+
+        .indicator-markers span {
+            position: absolute;
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+            transform: translateX(-50%);
+        }
+
+        .indicator-status {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .indicator-status-badge {
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            display: inline-block;
+        }
+
+        .indicator-status-badge.positive {
+            background: rgba(0, 200, 83, 0.2);
+            color: var(--green);
+        }
+
+        .indicator-status-badge.negative {
+            background: rgba(255, 23, 68, 0.2);
+            color: var(--red);
+        }
+
+        .indicator-status-badge.neutral {
+            background: rgba(153, 160, 166, 0.2);
+            color: var(--text-secondary);
+        }
+
+        .indicator-status-badge.info {
+            background: rgba(41, 98, 255, 0.2);
+            color: var(--blue);
+        }
+
+        /* 支撑阻力 */
+        .support-resistance {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            padding: 1rem;
+        }
+
+        .sr-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            border-radius: 8px;
+        }
+
+        .sr-item.resistance {
+            background: rgba(255, 23, 68, 0.1);
+            border-left: 4px solid var(--red);
+        }
+
+        .sr-item.support {
+            background: rgba(0, 200, 83, 0.1);
+            border-left: 4px solid var(--green);
+        }
+
+        .sr-current {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.5rem;
+            background: rgba(41, 98, 255, 0.1);
+            border-radius: 8px;
+            border: 2px solid var(--blue);
+        }
+
+        .sr-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .sr-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            font-family: 'Monaco', monospace;
+        }
+
+        .sr-value.current {
+            color: var(--blue);
+        }
+
+        .sr-percent {
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .sr-item.resistance .sr-percent { color: var(--red); }
+        .sr-item.support .sr-percent { color: var(--green); }
+
+        /* 信号网格 */
+        .signals-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+
+        .signal-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            background: var(--bg-dark);
+            border-radius: 8px;
+            border-left: 3px solid var(--blue);
+        }
+
+        .signal-icon {
+            color: var(--blue);
+            font-size: 1.2rem;
+        }
+
+        .signal-text {
+            font-size: 0.9rem;
+        }
+
+        /* 投资建议 */
+        .recommendation-card {
+            grid-column: span 2;
+        }
+
+        .recommendation-content {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .rec-badge-large {
+            display: inline-block;
+            padding: 1rem 2rem;
+            border-radius: 12px;
+            font-size: 1.5rem;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .rec-badge-large.rec-strong {
+            background: rgba(0, 200, 83, 0.2);
+            color: var(--green);
+            border: 2px solid var(--green);
+        }
+
+        .rec-badge-large.rec-good {
+            background: rgba(0, 200, 83, 0.15);
+            color: var(--green);
+            border: 2px solid var(--green);
+        }
+
+        .rec-badge-large.rec-neutral {
+            background: rgba(255, 214, 0, 0.2);
+            color: var(--yellow);
+            border: 2px solid var(--yellow);
+        }
+
+        .rec-badge-large.rec-caution {
+            background: rgba(255, 109, 0, 0.2);
+            color: var(--orange);
+            border: 2px solid var(--orange);
+        }
+
+        .rec-badge-large.rec-wait {
+            background: rgba(153, 160, 166, 0.2);
+            color: var(--text-secondary);
+            border: 2px solid var(--text-secondary);
+        }
+
+        .rec-summary {
+            padding: 1.5rem;
+            background: var(--bg-dark);
+            border-radius: 8px;
+        }
+
+        .rec-summary h4 {
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+
+        .rec-summary ul {
+            list-style: none;
+            padding: 0;
+        }
+
+        .rec-summary li {
+            padding: 0.5rem 0;
+            padding-left: 1.5rem;
+            position: relative;
+        }
+
+        .rec-summary li::before {
+            content: '▸';
+            position: absolute;
+            left: 0;
+            color: var(--blue);
+        }
+
+        .rec-warning {
+            padding: 1rem;
+            background: rgba(255, 109, 0, 0.1);
+            border-left: 4px solid var(--orange);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+
+        .rec-warning strong {
+            color: var(--orange);
+        }
+
+        /* 响应式 */
+        @media (max-width: 1200px) {
+            .detail-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .card.large {
+                grid-column: span 1;
+            }
+
+            .recommendation-card {
+                grid-column: span 1;
+            }
+        }
+    </style>
+
+    <script>
+        // 价格图表数据（这里使用模拟数据，实际应该从API获取）
+        const priceData = {
+            labels: Array.from({length: 24}, (_, i) => `${i}:00`),
+            datasets: [{
+                label: '价格',
+                data: Array.from({length: 24}, () => {{ coin.get('price_raw', 0) }} * (1 + (Math.random() - 0.5) * 0.1)),
+                borderColor: var(--blue),
+                backgroundColor: 'rgba(41, 98, 255, 0.1)',
+                tension: 0.4,
+                fill: true
+            }]
+        };
+
+        // 初始化价格图表
+        const priceCtx = document.getElementById('priceChart').getContext('2d');
+        const priceChart = new Chart(priceCtx, {
+            type: 'line',
+            data: priceData,
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    x: { 
+                        grid: { color: '#2d3142' },
+                        ticks: { color: '#9aa0a6' }
+                    },
+                    y: { 
+                        grid: { color: '#2d3142' },
+                        ticks: { 
+                            color: '#9aa0a6',
+                            callback: function(value) {
+                                return value.toFixed(6);
+                            }
+                        }
+                    }
+                },
+                interaction: {
+                    mode: 'nearest',
+                    axis: 'x',
+                    intersect: false
+                }
+            }
+        });
+
+        // 图表周期切换
+        document.querySelectorAll('.chart-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.chart-btn').forEach(b => b.classList.remove('active'));
+                this.classList.add('active');
+                // TODO: 根据周期加载不同数据
+            });
+        });
+
+        // 刷新数据
+        function refreshData() {
+            location.reload();
+        }
+    </script>
+</body>
+</html>
+

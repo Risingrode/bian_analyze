@@ -1,0 +1,20 @@
+[Unit]
+Description=Binance Kline Data Collector
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/bian_analyze
+ExecStart=/usr/bin/python3 /home/bian_analyze/kline_collector.py
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/bian_analyze/logs/collector.log
+StandardError=append:/home/bian_analyze/logs/collector.log
+
+# 环境变量
+Environment="PYTHONUNBUFFERED=1"
+
+[Install]
+WantedBy=multi-user.target
+

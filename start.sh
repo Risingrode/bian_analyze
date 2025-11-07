@@ -182,11 +182,13 @@ show_menu() {
     echo ""
     echo -e "  ${YELLOW}1)${NC} 🏆 现货排行榜 (推荐)"
     echo -e "  ${YELLOW}2)${NC} 📱 移动端界面"
-    echo -e "  ${YELLOW}3)${NC} 🧪 系统测试"
-    echo -e "  ${YELLOW}4)${NC} 🚪 退出"
+    echo -e "  ${YELLOW}3)${NC} 📊 检查服务状态"
+    echo -e "  ${YELLOW}4)${NC} 🛑 停止所有服务"
+    echo -e "  ${YELLOW}5)${NC} 🧪 系统测试"
+    echo -e "  ${YELLOW}6)${NC} 🚪 退出"
     echo ""
     echo -e "${CYAN}╚════════════════════════════════════════════════════════╝${NC}"
-    echo -n -e "${GREEN}请输入选项 [1-4]: ${NC}"
+    echo -n -e "${GREEN}请输入选项 [1-6]: ${NC}"
 }
 
 # ==================== 启动函数 ====================

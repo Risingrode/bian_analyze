@@ -21,6 +21,12 @@ import yaml
 
 from binance_client import BinanceDataCollector
 from spot_ranking_engine import SpotRankingEngine
+# 尝试导入优化版引擎
+try:
+    from spot_ranking_engine_optimized import OptimizedSpotRankingEngine
+    OPTIMIZED_ENGINE_AVAILABLE = True
+except ImportError:
+    OPTIMIZED_ENGINE_AVAILABLE = False
 
 
 # Flask应用
@@ -75,7 +81,14 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
         
         # 初始化数据收集器和排行榜引擎（市场数据不需要密钥）
         collector = BinanceDataCollector(api_key, api_secret)
-        engine = SpotRankingEngine(collector)
+        
+        # 优先使用优化版引擎
+        if OPTIMIZED_ENGINE_AVAILABLE:
+            engine = OptimizedSpotRankingEngine(collector, max_workers=10)
+            logger.info("🚀 使用优化版引擎（并发处理 + 智能缓存）")
+        else:
+            engine = SpotRankingEngine(collector)
+            logger.info("📊 使用标准引擎")
         
         logger.info("=" * 80)
         logger.info("🚀 现货排行榜引擎启动成功")
@@ -117,7 +130,11 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
             if is_first_scan:
                 # 首次：快速扫描现货前20个
                 logger.info("⚡ 快速扫描现货前20个币种...")
-                quick_results = engine.scan_and_rank(top_n=20)
+                # 如果是优化版引擎，使用并发方法
+                if hasattr(engine, 'scan_and_rank_concurrent'):
+                    quick_results = engine.scan_and_rank_concurrent(top_n=20)
+                else:
+                    quick_results = engine.scan_and_rank(top_n=20)
                 
                 if quick_results and isinstance(quick_results, list):
                     with data_lock:
@@ -146,9 +163,20 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
                 results = all_coins
                 is_first_scan = False
             else:
-                # 正常扫描：分类扫描
-                logger.info("📊 开始分类扫描...")
-                category_results = engine.scan_and_rank_by_category(limit_per_category=30)
+                # 正常扫描：使用优化的并发扫描
+                if hasattr(engine, 'scan_and_rank_concurrent'):
+                    logger.info("📊 开始并发扫描...")
+                    all_results = engine.scan_and_rank_concurrent(top_n=50)
+                    # 为了兼容性，构造分类结果
+                    category_results = {
+                        'spot': all_results,
+                        'futures': [],
+                        'innovation': []
+                    }
+                else:
+                    # 标准扫描：分类扫描
+                    logger.info("📊 开始分类扫描...")
+                    category_results = engine.scan_and_rank_by_category(limit_per_category=30)
                 
                 with data_lock:
                     ranking_data_by_category = category_results
@@ -515,72 +543,100 @@ def market_analysis():
         with data_lock:
             total = len(ranking_data) or 1
             
-            # 市场统计
-            market_stats = {
-                'bullish_count': len([c for c in ranking_data if c.get('change_24h', 0) > 2]),
-                'neutral_count': len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]),
-                'bearish_count': len([c for c in ranking_data if c.get('change_24h', 0) < -2]),
-                'bullish_percent': (len([c for c in ranking_data if c.get('change_24h', 0) > 2]) / total) * 100,
-                'neutral_percent': (len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]) / total) * 100,
-                'bearish_percent': (len([c for c in ranking_data if c.get('change_24h', 0) < -2]) / total) * 100,
-                'sentiment_score': int((len([c for c in ranking_data if c.get('change_24h', 0) > 0]) / total) * 100),
-                'sentiment_label': '贪婪'
-            }
-            
-            # Top币种（用于热图）
-            top_coins = ranking_data[:30]
-            
-            # 涨跌分布
-            distribution_data = {
-                'values': [
-                    len([c for c in ranking_data if c.get('change_24h', 0) < -5]),
-                    len([c for c in ranking_data if -5 <= c.get('change_24h', 0) < -2]),
-                    len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]),
-                    len([c for c in ranking_data if 2 < c.get('change_24h', 0) <= 5]),
-                    len([c for c in ranking_data if c.get('change_24h', 0) > 5])
-                ]
-            }
-            
-            # 成交量TOP10
-            top_volume = sorted(ranking_data[:50], key=lambda x: x.get('volume_24h', 0), reverse=True)[:10]
-            volume_data = {
-                'labels': [c['symbol'].replace('USDT', '') for c in top_volume],
-                'values': [c.get('volume_24h', 0) / 1_000_000 for c in top_volume]
-            }
-            
-            # 潜力分析
-            potential_data = {
-                'values': [
-                    len([c for c in ranking_data if c.get('potential_score', 0) >= 70]),
-                    len([c for c in ranking_data if 50 <= c.get('potential_score', 0) < 70]),
-                    len([c for c in ranking_data if c.get('potential_score', 0) < 50])
-                ]
-            }
-            
-            # 风险分析
-            risk_data = {
-                'values': [
-                    len([c for c in ranking_data if c.get('risk_score', 0) <= 40]),
-                    len([c for c in ranking_data if 40 < c.get('risk_score', 0) <= 60]),
-                    len([c for c in ranking_data if c.get('risk_score', 0) > 60])
-                ]
-            }
-            
-            # 相关性矩阵（模拟）
-            import random
-            correlation_coins = [c['symbol'].replace('USDT', '') for c in ranking_data[:10]]
-            correlation_matrix = [[random.uniform(-1, 1) for _ in range(10)] for _ in range(10)]
-            for i in range(10):
-                correlation_matrix[i][i] = 1.0
-            
-            # 趋势统计
-            trend_stats = {
-                'strong_up': len([c for c in ranking_data if '强势上涨' in c.get('trend', '')]),
-                'slight_up': len([c for c in ranking_data if '温和上涨' in c.get('trend', '')]),
-                'neutral': len([c for c in ranking_data if '震荡' in c.get('trend', '')]),
-                'slight_down': len([c for c in ranking_data if '温和下跌' in c.get('trend', '')]),
-                'strong_down': len([c for c in ranking_data if '强势下跌' in c.get('trend', '')])
-            }
+            # 市场统计（处理空数据情况）
+            if not ranking_data:
+                market_stats = {
+                    'bullish_count': 0,
+                    'neutral_count': 0,
+                    'bearish_count': 0,
+                    'bullish_percent': 0.0,
+                    'neutral_percent': 0.0,
+                    'bearish_percent': 0.0,
+                    'sentiment_score': 50,
+                    'sentiment_label': '中性'
+                }
+                top_coins = []
+                distribution_data = {'values': [0, 0, 0, 0, 0]}
+                volume_data = {'labels': [], 'values': []}
+                potential_data = {'values': [0, 0, 0]}
+                risk_data = {'values': [0, 0, 0]}
+                correlation_coins = []
+                correlation_matrix = []
+                trend_stats = {
+                    'strong_up': 0,
+                    'slight_up': 0,
+                    'neutral': 0,
+                    'slight_down': 0,
+                    'strong_down': 0
+                }
+            else:
+                # 市场统计
+                market_stats = {
+                    'bullish_count': len([c for c in ranking_data if c.get('change_24h', 0) > 2]),
+                    'neutral_count': len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]),
+                    'bearish_count': len([c for c in ranking_data if c.get('change_24h', 0) < -2]),
+                    'bullish_percent': (len([c for c in ranking_data if c.get('change_24h', 0) > 2]) / total) * 100,
+                    'neutral_percent': (len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]) / total) * 100,
+                    'bearish_percent': (len([c for c in ranking_data if c.get('change_24h', 0) < -2]) / total) * 100,
+                    'sentiment_score': int((len([c for c in ranking_data if c.get('change_24h', 0) > 0]) / total) * 100),
+                    'sentiment_label': '贪婪' if len([c for c in ranking_data if c.get('change_24h', 0) > 0]) / total > 0.6 else '中性'
+                }
+                
+                # Top币种（用于热图）
+                top_coins = ranking_data[:30]
+                
+                # 涨跌分布
+                distribution_data = {
+                    'values': [
+                        len([c for c in ranking_data if c.get('change_24h', 0) < -5]),
+                        len([c for c in ranking_data if -5 <= c.get('change_24h', 0) < -2]),
+                        len([c for c in ranking_data if -2 <= c.get('change_24h', 0) <= 2]),
+                        len([c for c in ranking_data if 2 < c.get('change_24h', 0) <= 5]),
+                        len([c for c in ranking_data if c.get('change_24h', 0) > 5])
+                    ]
+                }
+                
+                # 成交量TOP10
+                top_volume = sorted(ranking_data[:50], key=lambda x: x.get('volume_24h', 0), reverse=True)[:10]
+                volume_data = {
+                    'labels': [c['symbol'].replace('USDT', '') for c in top_volume] if top_volume else [],
+                    'values': [c.get('volume_24h', 0) / 1_000_000 for c in top_volume] if top_volume else []
+                }
+                
+                # 潜力分析
+                potential_data = {
+                    'values': [
+                        len([c for c in ranking_data if c.get('potential_score', 0) >= 70]),
+                        len([c for c in ranking_data if 50 <= c.get('potential_score', 0) < 70]),
+                        len([c for c in ranking_data if c.get('potential_score', 0) < 50])
+                    ]
+                }
+                
+                # 风险分析
+                risk_data = {
+                    'values': [
+                        len([c for c in ranking_data if c.get('risk_score', 0) <= 40]),
+                        len([c for c in ranking_data if 40 < c.get('risk_score', 0) <= 60]),
+                        len([c for c in ranking_data if c.get('risk_score', 0) > 60])
+                    ]
+                }
+                
+                # 相关性矩阵（模拟）
+                import random
+                correlation_coins = [c['symbol'].replace('USDT', '') for c in ranking_data[:10]]
+                matrix_size = len(correlation_coins) if correlation_coins else 10
+                correlation_matrix = [[random.uniform(-1, 1) for _ in range(matrix_size)] for _ in range(matrix_size)]
+                for i in range(matrix_size):
+                    correlation_matrix[i][i] = 1.0
+                
+                # 趋势统计
+                trend_stats = {
+                    'strong_up': len([c for c in ranking_data if '强势上涨' in c.get('trend', '')]),
+                    'slight_up': len([c for c in ranking_data if '温和上涨' in c.get('trend', '')]),
+                    'neutral': len([c for c in ranking_data if '震荡' in c.get('trend', '')]),
+                    'slight_down': len([c for c in ranking_data if '温和下跌' in c.get('trend', '')]),
+                    'strong_down': len([c for c in ranking_data if '强势下跌' in c.get('trend', '')])
+                }
             
             update_time = last_update.strftime('%Y-%m-%d %H:%M:%S') if last_update else '未更新'
             scanning = is_scanning
@@ -598,8 +654,7 @@ def market_analysis():
             correlation_matrix=correlation_matrix,
             trend_stats=trend_stats,
             update_time=update_time,
-            is_scanning=scanning,
-            enumerate=enumerate
+            is_scanning=scanning
         )
     
     except Exception as e:
@@ -754,6 +809,12 @@ def alerts():
     except Exception as e:
         logger.error(f"渲染预警页面失败: {e}", exc_info=True)
         return f"系统错误: {str(e)}", 500
+
+
+@app.route('/progress')
+def progress_page():
+    """扫描进度监控页面"""
+    return render_template('scan_progress.html')
 
 
 @app.route('/settings')
@@ -944,6 +1005,81 @@ def api_category(category):
             })
     except Exception as e:
         logger.error(f"获取分类数据失败: {e}")
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+
+@app.route('/api/progress')
+def api_progress():
+    """API接口 - 返回扫描进度（实时）"""
+    global engine
+    
+    try:
+        if engine and hasattr(engine, 'get_progress'):
+            progress = engine.get_progress()
+            return jsonify({
+                'success': True,
+                'progress': progress
+            })
+        else:
+            # 标准引擎，返回简单状态
+            with data_lock:
+                return jsonify({
+                    'success': True,
+                    'progress': {
+                        'status': 'scanning' if is_scanning else 'idle',
+                        'total': len(ranking_data),
+                        'completed': len(ranking_data),
+                        'percentage': 100 if not is_scanning else 0,
+                        'message': '正在扫描...' if is_scanning else '就绪'
+                    }
+                })
+    except Exception as e:
+        logger.error(f"获取进度失败: {e}")
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+
+@app.route('/api/stats')
+def api_stats():
+    """API接口 - 返回性能统计"""
+    global engine, system_status
+    
+    try:
+        stats = {
+            'system': {
+                'uptime_seconds': (datetime.now() - system_status['start_time']).total_seconds(),
+                'total_scans': system_status['total_scans'],
+                'successful_scans': system_status['successful_scans'],
+                'failed_scans': system_status['failed_scans'],
+                'last_scan_duration': system_status['last_scan_duration'],
+                'coins_tracked': len(ranking_data)
+            },
+            'engine': {
+                'type': 'optimized' if hasattr(engine, 'scan_and_rank_concurrent') else 'standard'
+            }
+        }
+        
+        # 如果是优化版引擎，添加详细统计
+        if engine and hasattr(engine, 'stats'):
+            engine_stats = engine.stats.copy()
+            total_cache_access = engine_stats['cache_hits'] + engine_stats['cache_misses']
+            if total_cache_access > 0:
+                engine_stats['cache_hit_rate'] = round((engine_stats['cache_hits'] / total_cache_access) * 100, 2)
+            else:
+                engine_stats['cache_hit_rate'] = 0
+            stats['engine'].update(engine_stats)
+        
+        return jsonify({
+            'success': True,
+            'stats': stats
+        })
+    except Exception as e:
+        logger.error(f"获取统计失败: {e}")
         return jsonify({
             'success': False,
             'error': str(e)

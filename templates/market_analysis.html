@@ -128,8 +128,10 @@
                 <div class="card-body">
                     <div class="heatmap">
                         {% for coin in top_coins %}
+                        {% set opacity_pos = [coin.change_24h / 20, 1.0]|min %}
+                        {% set opacity_neg = [-coin.change_24h / 20, 1.0]|min %}
                         <div class="heatmap-cell" 
-                             style="background: {% if coin.change_24h > 5 %}rgba(0, 200, 83, {{ (coin.change_24h / 20)|min(1) }}){% elif coin.change_24h < -5 %}rgba(255, 23, 68, {{ (-coin.change_24h / 20)|min(1) }}){% else %}rgba(255, 214, 0, 0.3){% endif %};"
+                             style="background: {% if coin.change_24h > 5 %}rgba(0, 200, 83, {{ opacity_pos }}){% elif coin.change_24h < -5 %}rgba(255, 23, 68, {{ opacity_neg }}){% else %}rgba(255, 214, 0, 0.3){% endif %};"
                              onclick="viewDetail('{{ coin.symbol }}')"
                              title="{{ coin.symbol }}: {{ '%+.2f'|format(coin.change_24h) }}%">
                             <div class="cell-symbol">{{ coin.symbol }}</div>
@@ -187,6 +189,7 @@
                     <span class="subtitle">Top 10 币种相关性分析</span>
                 </div>
                 <div class="card-body">
+                    {% if correlation_coins %}
                     <div class="correlation-matrix">
                         <table class="matrix-table">
                             <thead>
@@ -198,9 +201,9 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                {% for i, coin in enumerate(correlation_coins) %}
+                                {% for i in range(correlation_coins|length) %}
                                 <tr>
-                                    <th>{{ coin }}</th>
+                                    <th>{{ correlation_coins[i] }}</th>
                                     {% for j in range(correlation_coins|length) %}
                                     <td class="corr-cell" style="background: rgba({% if correlation_matrix[i][j] > 0 %}0, 200, 83{% else %}255, 23, 68{% endif %}, {{ (correlation_matrix[i][j]|abs * 0.8)|round(2) }});">
                                         {{ "%.2f"|format(correlation_matrix[i][j]) }}
@@ -211,6 +214,12 @@
                             </tbody>
                         </table>
                     </div>
+                    {% else %}
+                    <div style="text-align: center; padding: 3rem; color: var(--text-secondary);">
+                        <p>⏳ 等待数据加载中...</p>
+                        <p style="font-size: 0.9rem; margin-top: 1rem;">系统正在扫描市场数据，请稍候</p>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
 

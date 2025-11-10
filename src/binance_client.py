@@ -3,22 +3,92 @@
 功能：实时采集K线、深度、交易等数据
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
-import time
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Callable
 import logging
-from binance.client import Client
-# from binance.streams import ThreadedWebsocketManager  # 已弃用，使用自定义 WebSocket 客户端
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional
+
+import httpx
 import pandas as pd
 import redis
+from binance.client import Client
+
+from data_cache import DataCache
 
 # New lightweight WS client (Spot)
 try:
     from src.ws.spot_ws import AsyncSpotWSClient
 except Exception:  # running as module
     from ws.spot_ws import AsyncSpotWSClient
+
+
+class TokenBucket:
+    """Simple token bucket for REST weight治理."""
+
+    def __init__(self, rate_per_second: float, capacity: float):
+        self.rate = rate_per_second
+        self.capacity = capacity
+        self.tokens = capacity
+        self.timestamp = time.monotonic()
+        self.lock = threading.Lock()
+
+    def consume(self, cost: float) -> bool:
+        with self.lock:
+            now = time.monotonic()
+            elapsed = now - self.timestamp
+            self.timestamp = now
+            self.tokens = min(self.capacity, self.tokens + elapsed * self.rate)
+            if cost <= self.tokens:
+                self.tokens -= cost
+                return True
+            return False
+
+
+class _InFlightCall:
+    def __init__(self):
+        self.event = threading.Event()
+        self.result: Optional[Dict] = None
+        self.error: Optional[Exception] = None
+
+
+class SingleFlight:
+    """Coalesce concurrent REST calls requesting相同 symbol."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.calls: Dict[str, _InFlightCall] = {}
+
+    def do(self, key: str, fn):
+        with self.lock:
+            call = self.calls.get(key)
+            if call is None:
+                call = _InFlightCall()
+                self.calls[key] = call
+                owner = True
+            else:
+                owner = False
+        if owner:
+            try:
+                call.result = fn()
+                return call.result
+            except Exception as exc:  # pragma: no cover - pass through
+                call.error = exc
+                raise
+            finally:
+                call.event.set()
+                with self.lock:
+                    self.calls.pop(key, None)
+        else:
+            call.event.wait()
+            if call.error:
+                raise call.error
+            return call.result
 
 
 class BinanceDataCollector:
@@ -42,6 +112,7 @@ class BinanceDataCollector:
         self.db = db
         # self.twm = None  # ThreadedWebsocketManager 已弃用
         self.spot_ws = None
+        self._ws_streams: set[str] = set()
         self.logger = logging.getLogger(__name__)
         self.websocket_callbacks = {}
         # 允许的K线周期（Binance 文档）
@@ -61,6 +132,39 @@ class BinanceDataCollector:
                 self.logger.info("已调优Binance Client连接池: maxsize=64")
         except Exception as e:
             self.logger.debug(f"连接池调优跳过: {e}")
+
+        # 本地/分布式缓存（按数据类型配置TTL）
+        self.cache = DataCache(
+            ttl_map={
+                'ticker_24h': 5,
+                'mini_ticker': 2,
+                'book_ticker': 1,
+                'klines': 60,
+            },
+            maxsize=4096,
+            redis_client=redis_client,
+        )
+
+        # REST 限流治理组件
+        self._singleflight = SingleFlight()
+        self._rest_semaphore = threading.Semaphore(6)  # 全局并发上限
+        self._token_bucket = TokenBucket(rate_per_second=20, capacity=1200)  # weight 1200/min
+        self._rest_client = httpx.Client(
+            base_url="https://api.binance.com",
+            headers={"User-Agent": "BinanceAnalyzer/2.0"},
+            timeout=httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=5.0),
+            limits=httpx.Limits(max_keepalive_connections=20, max_connections=40),
+        )
+        self.max_retries = 3
+        self.retry_delay = 0.25
+
+        self._rest_call_timestamps: deque[float] = deque()
+        self.rate_metrics = {
+            'used_weight_1m': 0,
+            'used_weight_1s': 0,
+            'rest_calls_last_minute': 0,
+            'ws_subscriptions': 0,
+        }
         
     def get_exchange_info(self) -> Dict:
         """获取交易所信息"""
@@ -135,6 +239,73 @@ class BinanceDataCollector:
         except Exception as e:
             self.logger.error(f"获取热门币种失败: {e}")
             return []
+
+    # ---------------- Rate limit helpers ----------------
+    def _wait_for_tokens(self, weight: float):
+        while not self._token_bucket.consume(weight):
+            time.sleep(0.05)
+
+    def _record_rate_headers(self, headers: httpx.Headers):
+        weight_1m = headers.get('X-MBX-USED-WEIGHT-1M')
+        weight_1s = headers.get('X-MBX-USED-WEIGHT-1S')
+        if weight_1m:
+            try:
+                self.rate_metrics['used_weight_1m'] = int(float(weight_1m))
+            except ValueError:
+                pass
+        if weight_1s:
+            try:
+                self.rate_metrics['used_weight_1s'] = int(float(weight_1s))
+            except ValueError:
+                pass
+
+    def _mark_rest_call(self):
+        now = time.time()
+        self._rest_call_timestamps.append(now)
+        # prune > 60s
+        while self._rest_call_timestamps and now - self._rest_call_timestamps[0] > 60:
+            self._rest_call_timestamps.popleft()
+        self.rate_metrics['rest_calls_last_minute'] = len(self._rest_call_timestamps)
+
+    def _request_with_backoff(self, method: str, path: str, params: Optional[Dict] = None, weight: float = 1) -> Dict:
+        backoff = self.retry_delay
+        last_error: Optional[Exception] = None
+        for _ in range(self.max_retries + 1):
+            self._wait_for_tokens(weight)
+            try:
+                with self._rest_semaphore:
+                    resp = self._rest_client.request(method, path, params=params)
+            except httpx.HTTPError as exc:
+                last_error = exc
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 8)
+                continue
+
+            self._record_rate_headers(resp.headers)
+
+            if resp.status_code == 200:
+                self._mark_rest_call()
+                return resp.json()
+
+            if resp.status_code in (418, 429):
+                retry_after = resp.headers.get('Retry-After')
+                delay = float(retry_after or backoff)
+                self.logger.warning(f"Binance rate limited ({resp.status_code}), sleeping {delay}s")
+                time.sleep(delay)
+                backoff = min(backoff * 2, 15)
+                continue
+
+            last_error = httpx.HTTPStatusError(
+                f"Binance error {resp.status_code}", request=resp.request, response=resp
+            )
+            break
+
+        if last_error:
+            raise last_error
+        raise RuntimeError("request failed without explicit error")
+
+    def get_rate_metrics(self) -> Dict[str, int]:
+        return dict(self.rate_metrics)
     
     def get_futures_top_volume(self, limit: int = 30) -> List[str]:
         """
@@ -401,12 +572,55 @@ class BinanceDataCollector:
             return []
     
     def get_ticker_24h(self, symbol: str) -> Dict:
-        """获取24小时价格变动情况"""
+        """获取24小时价格变动情况（优先缓存+single-flight，权重=1）"""
+        symbol = symbol.upper()
+        cache_key = symbol
+        cached = self.cache.get('ticker_24h', cache_key)
+        if cached:
+            return cached
+
+        def _fetch():
+            return self._request_with_backoff('GET', '/api/v3/ticker/24hr', params={'symbol': symbol}, weight=1)
+
         try:
-            ticker = self.client.get_ticker(symbol=symbol)
-            return ticker
+            ticker = self._singleflight.do(f"ticker24h:{symbol}", _fetch)
+            if ticker:
+                self.cache.set('ticker_24h', cache_key, ticker)
+            return ticker or {}
         except Exception as e:
             self.logger.error(f"获取{symbol}的24h数据失败: {e}")
+            return {}
+
+    def get_ticker_24h_bulk(self, symbols: List[str]) -> Dict[str, Dict]:
+        """
+        批量获取24h统计：
+        - 单symbol: GET /api/v3/ticker/24hr?symbol=BTCUSDT -> weight=1
+        - 多symbol: GET /api/v3/ticker/24hr?symbols=[...] -> weight=40
+        """
+        uniq = sorted({s.upper() for s in symbols if s})
+        if not uniq:
+            return {}
+        cache_key = ",".join(uniq)
+        cached = self.cache.get('ticker_24h', cache_key)
+        if cached:
+            return cached
+
+        params = {'symbols': json.dumps(uniq)} if len(uniq) > 1 else {'symbol': uniq[0]}
+        weight = 1 if len(uniq) == 1 else 40
+
+        def _fetch():
+            data = self._request_with_backoff('GET', '/api/v3/ticker/24hr', params=params, weight=weight)
+            if isinstance(data, dict):
+                return {data['symbol']: data}
+            return {item['symbol']: item for item in data}
+
+        try:
+            result = self._singleflight.do(f"ticker24h_bulk:{cache_key}", _fetch)
+            if result:
+                self.cache.set('ticker_24h', cache_key, result)
+            return result or {}
+        except Exception as e:
+            self.logger.error(f"批量获取24h数据失败: {e}")
             return {}
     
     def get_klines(self, symbol: str, interval: str, limit: int = 500, 
@@ -424,6 +638,11 @@ class BinanceDataCollector:
             DataFrame格式的K线数据
         """
         try:
+            cache_key = f"{symbol.upper()}:{interval}:{limit}:{start_time.isoformat() if start_time else 'latest'}"
+            cached = self.cache.get('klines', cache_key)
+            if isinstance(cached, pd.DataFrame) and not cached.empty:
+                return cached.copy()
+
             interval = self._normalize_interval(interval)
             if start_time:
                 klines = self.client.get_historical_klines(
@@ -451,6 +670,7 @@ class BinanceDataCollector:
             df['trades'] = df['trades'].astype(int)
             df.set_index('timestamp', inplace=True)
             
+            self.cache.set('klines', cache_key, df)
             return df
             
         except Exception as e:
@@ -578,6 +798,9 @@ class BinanceDataCollector:
         interval_norm = self._normalize_interval(interval)
         self.spot_ws.subscribe_kline(symbol, interval_norm, process_message)
         self.websocket_callbacks[socket_key] = process_message
+        stream_name = f"{symbol.lower()}@kline_{interval_norm}"
+        self._ws_streams.add(stream_name)
+        self.rate_metrics['ws_subscriptions'] = len(self._ws_streams)
         self.logger.info(f"已启动{symbol} {interval}K线WebSocket(Spot)")
     
     # 注释：start_trade_socket 方法已弃用
@@ -598,6 +821,9 @@ class BinanceDataCollector:
                 callback(msg)
         self.spot_ws.subscribe_mini_ticker(symbol, process_message)
         self.websocket_callbacks[socket_key] = process_message
+        stream_name = f"{symbol.lower()}@miniTicker"
+        self._ws_streams.add(stream_name)
+        self.rate_metrics['ws_subscriptions'] = len(self._ws_streams)
         self.logger.info(f"已启动{symbol} Ticker WebSocket(Spot)")
     
     def stop_all_sockets(self):
@@ -606,7 +832,16 @@ class BinanceDataCollector:
         #     self.twm.stop()
         if self.spot_ws:
             self.spot_ws.stop()
+        self._ws_streams.clear()
+        self.rate_metrics['ws_subscriptions'] = 0
         self.logger.info("已停止所有WebSocket连接")
+
+    def close(self):
+        """关闭底层HTTP客户端"""
+        try:
+            self._rest_client.close()
+        except Exception:
+            pass
     
     def get_cached_klines(self, symbol: str, interval: str, limit: int = 100) -> pd.DataFrame:
         """从Redis获取缓存的K线数据"""

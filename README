@@ -75,11 +75,56 @@ API 接口:
   A: 采用并发处理，速度提升10倍，访问 /api/stats 查看
 
 监控进度:
-  访问 http://localhost:8080/progress 实时查看扫描进度
+访问 http://localhost:8080/progress 实时查看扫描进度
   - 显示完成百分比
   - 当前处理币种
   - 预计剩余时间
   - 性能统计信息
+  - SSE 推送：服务端在 `/progress/stream` 暴露 Server-Sent Events，前端可使用:
+    ```html
+    <script>
+      const es = new EventSource('/progress/stream');
+      es.onmessage = (evt) => {
+        const payload = JSON.parse(evt.data);
+        // payload.progress / payload.stats 用于更新界面
+      };
+    </script>
+    ```
+    ⚠️ Flask 内置调试服务器对 SSE/长连接支持有限，生产请使用 gevent/gthread 或 Uvicorn worker。
+
+部署建议:
+  - Gunicorn + gevent (SSE 友好):
+    ```
+    gunicorn ranking_web:app \
+      --worker-class gevent \
+      --worker-connections 1000 \
+      --workers 2 \
+      --timeout 0 \
+      --graceful-timeout 30
+    ```
+  - Gunicorn + UvicornWorker (ASGI / WebSocket):
+    ```
+    gunicorn ranking_web:app \
+      -k uvicorn.workers.UvicornWorker \
+      -w 4 \
+      --timeout 120 \
+      --keep-alive 65
+    ```
+  - Nginx 反向代理示例（禁用缓冲并延长超时以适配 SSE/WS）:
+    ```nginx
+    location /progress/stream {
+        proxy_pass http://ranking_app;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_set_header X-Accel-Buffering no;
+        proxy_read_timeout 3600;
+        proxy_send_timeout 3600;
+    }
+    # 若启用 WebSocket:
+    # proxy_set_header Upgrade $http_upgrade;
+    # proxy_set_header Connection "upgrade";
+    ```
+  - 本地开发可以继续使用 Flask 自带服务器调试功能，但如需体验 SSE，请切换到 `flask run --with-threads` 或上述 Gunicorn 方案。
 
 系统要求:
   Python 3.8+
@@ -87,4 +132,3 @@ API 接口:
   网络连接（币安API）
 
 许可证: MIT
-

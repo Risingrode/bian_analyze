@@ -10,14 +10,19 @@
 - 详细的状态监控
 """
 
+import json
+import random
 import threading
 import time
 import logging
 import traceback
-from datetime import datetime
-from typing import Dict, List, Optional
-from flask import Flask, render_template, jsonify
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
 import yaml
+from flask import Flask, render_template, jsonify, Response, stream_with_context
 
 from binance_client import BinanceDataCollector
 from spot_ranking_engine import SpotRankingEngine
@@ -27,6 +32,7 @@ try:
     OPTIMIZED_ENGINE_AVAILABLE = True
 except ImportError:
     OPTIMIZED_ENGINE_AVAILABLE = False
+from light_alerts import LightAlertEngine
 
 
 # Flask应用
@@ -34,6 +40,7 @@ app = Flask(__name__, template_folder="../templates", static_folder="../static")
 
 # 全局变量
 engine = None
+light_alert_engine = LightAlertEngine()
 ranking_data = []
 ranking_data_by_category = {'spot': [], 'futures': [], 'innovation': []}  # 分类数据
 announcements = []  # 币安公告
@@ -58,6 +65,420 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+SSE_REFRESH_INTERVAL = 2.0  # seconds
+ALERT_WINDOW_SECONDS = 300  # seconds
+
+recent_alert_events = deque(maxlen=500)
+recent_alert_tokens: Dict[str, datetime] = {}
+
+DEFAULT_ALERT_RULES = [
+    {'id': '1', 'name': 'RSI超买预警', 'condition': 'RSI > 70', 'enabled': True},
+    {'id': '2', 'name': 'RSI超卖提醒', 'condition': 'RSI < 30', 'enabled': True},
+    {'id': '3', 'name': '价格突破', 'condition': '突破阻力位', 'enabled': False},
+    {'id': '4', 'name': '成交量异常', 'condition': '成交量 > 3倍均值', 'enabled': True},
+    {'id': '5', 'name': '高潜力机会', 'condition': '潜力 ≥ 75 且 风险 ≤ 35', 'enabled': True},
+]
+
+
+CATEGORY_CONFIG = {
+    'all': {'ttl': 3.0, 'concurrency': 1},
+    'spot': {'ttl': 5.0, 'concurrency': 2},
+    'futures': {'ttl': 15.0, 'concurrency': 1},
+    'innovation': {'ttl': 30.0, 'concurrency': 1}
+}
+
+
+class CategoryCall:
+    def __init__(self):
+        self.event = threading.Event()
+        self.result = None
+        self.error: Optional[Exception] = None
+
+
+class CategorySingleFlight:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.calls: Dict[str, CategoryCall] = {}
+
+    def do(self, key: str, fn: Callable) -> Any:
+        with self.lock:
+            if key in self.calls:
+                call = self.calls[key]
+                owner = False
+            else:
+                call = CategoryCall()
+                self.calls[key] = call
+                owner = True
+        if owner:
+            try:
+                call.result = fn()
+                return call.result
+            except Exception as exc:
+                call.error = exc
+                raise
+            finally:
+                call.event.set()
+                with self.lock:
+                    self.calls.pop(key, None)
+        call.event.wait()
+        if call.error:
+            raise call.error
+        return call.result
+
+
+@dataclass
+class CategoryState:
+    ttl: float
+    concurrency: int
+    semaphore: threading.Semaphore = field(init=False)
+    singleflight: CategorySingleFlight = field(init=False)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    data: Optional[List[Dict]] = None
+    last_updated: float = 0.0
+    hits: int = 0
+    misses: int = 0
+    throttle_count: int = 0
+    is_throttled: bool = False
+
+    def __post_init__(self):
+        self.semaphore = threading.Semaphore(self.concurrency)
+        self.singleflight = CategorySingleFlight()
+
+    def get_cached(self) -> Tuple[Optional[List[Dict]], bool]:
+        now = time.time()
+        with self.lock:
+            if self.data is not None and (now - self.last_updated) < self.ttl:
+                self.hits += 1
+                return self.data, True
+        return None, False
+
+    def update_cache(self, new_data: List[Dict]):
+        with self.lock:
+            self.data = new_data
+            self.last_updated = time.time()
+            self.misses += 1
+            self.is_throttled = False
+
+    def hit_rate(self) -> float:
+        total = self.hits + self.misses
+        return self.hits / total if total else 0.0
+
+    def metadata(self, from_cache: bool) -> Dict:
+        now = time.time()
+        age = round(now - self.last_updated, 2) if self.last_updated else None
+        return {
+            'ttl_seconds': self.ttl,
+            'cache_age_seconds': age,
+            'hit_rate': round(self.hit_rate(), 4),
+            'from_cache': from_cache,
+            'is_throttled': self.is_throttled,
+            'throttle_count': self.throttle_count,
+            'last_refresh': datetime.utcfromtimestamp(self.last_updated).isoformat() if self.last_updated else None
+        }
+
+
+category_states: Dict[str, CategoryState] = {}
+
+
+def _get_category_state(category: str) -> Optional[CategoryState]:
+    cfg = CATEGORY_CONFIG.get(category)
+    if not cfg:
+        return None
+    state = category_states.get(category)
+    if not state:
+        state = CategoryState(ttl=cfg['ttl'], concurrency=cfg['concurrency'])
+        category_states[category] = state
+    return state
+
+
+def category_singleflight(func):
+    def wrapper(category: str, *args, **kwargs):
+        state = _get_category_state(category)
+        if not state:
+            return func(category, *args, **kwargs)
+
+        def protected():
+            if not state.semaphore.acquire(blocking=False):
+                state.throttle_count += 1
+                state.is_throttled = True
+                raise RuntimeError("category concurrency limit reached")
+            try:
+                return func(category, *args, **kwargs)
+            finally:
+                state.semaphore.release()
+
+        return state.singleflight.do(category, protected)
+
+    return wrapper
+
+
+def _snapshot_category_data(category: str) -> List[Dict]:
+    with data_lock:
+        if category == 'all':
+            return [dict(coin) for coin in ranking_data]
+        data = ranking_data_by_category.get(category, [])
+        return [dict(coin) for coin in data]
+
+
+@category_singleflight
+def _compute_category_rows(category: str) -> List[Dict]:
+    return _snapshot_category_data(category)
+
+
+def _default_alert_rules() -> List[Dict]:
+    return [rule.copy() for rule in DEFAULT_ALERT_RULES]
+
+
+def _prune_alert_events(window_seconds: int = ALERT_WINDOW_SECONDS):
+    cutoff = datetime.utcnow() - timedelta(seconds=window_seconds)
+    while recent_alert_events and recent_alert_events[0][0] < cutoff:
+        _, token = recent_alert_events.popleft()
+        last_seen = recent_alert_tokens.get(token)
+        if last_seen and last_seen < cutoff:
+            recent_alert_tokens.pop(token, None)
+
+
+def record_alert_events(alerts: List[Dict]):
+    if not alerts:
+        return
+    now = datetime.utcnow()
+    for alert in alerts:
+        token = f"{alert.get('type')}|{alert.get('symbol')}|{alert.get('title')}"
+        last_seen = recent_alert_tokens.get(token)
+        if not last_seen or (now - last_seen).total_seconds() > 60:
+            recent_alert_events.append((now, token))
+            recent_alert_tokens[token] = now
+    _prune_alert_events()
+
+
+def count_recent_alerts(window_seconds: int = ALERT_WINDOW_SECONDS) -> int:
+    _prune_alert_events(window_seconds)
+    return len(recent_alert_events)
+
+
+def _generate_alerts_snapshot(max_coins: int = 30) -> Tuple[List[Dict], Dict[str, int]]:
+    alerts_list: List[Dict] = []
+    alert_stats = {
+        'critical': 0,
+        'warning': 0,
+        'info': 0,
+        'opportunity': 0
+    }
+
+    with data_lock:
+        coins = ranking_data[:max_coins]
+
+    for coin in coins:
+        # 紧急预警：RSI极度超买或超卖
+        if coin.get('rsi', 50) > 80:
+            alerts_list.append({
+                'type': 'critical',
+                'icon': '🚨',
+                'symbol': coin['symbol'].replace('USDT', ''),
+                'title': 'RSI严重超买警告',
+                'message': f"RSI指标高达{coin.get('rsi', 0):.0f}，远超80超买线，存在回调风险",
+                'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
+                'change': coin.get('change_24h', 0),
+                'trigger_value': f"RSI: {coin.get('rsi', 0):.0f}",
+                'time': '刚刚',
+                'priority': 'high',
+                'priority_text': '高'
+            })
+            alert_stats['critical'] += 1
+        elif coin.get('rsi', 50) < 20:
+            alerts_list.append({
+                'type': 'opportunity',
+                'icon': '✅',
+                'symbol': coin['symbol'].replace('USDT', ''),
+                'title': 'RSI极度超卖机会',
+                'message': f"RSI指标低至{coin.get('rsi', 0):.0f}，远低于30超卖线，可能存在反弹机会",
+                'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
+                'change': coin.get('change_24h', 0),
+                'trigger_value': f"RSI: {coin.get('rsi', 0):.0f}",
+                'time': '1分钟前',
+                'priority': 'high',
+                'priority_text': '高'
+            })
+            alert_stats['opportunity'] += 1
+
+        # 警告：高风险币种
+        if coin.get('risk_score', 0) > 80:
+            alerts_list.append({
+                'type': 'warning',
+                'icon': '⚠️',
+                'symbol': coin['symbol'].replace('USDT', ''),
+                'title': '高风险警告',
+                'message': f"风险评分{coin.get('risk_score', 0):.0f}分，波动率过大，建议谨慎操作",
+                'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
+                'change': coin.get('change_24h', 0),
+                'trigger_value': f"风险: {coin.get('risk_score', 0):.0f}/100",
+                'time': '3分钟前',
+                'priority': 'medium',
+                'priority_text': '中'
+            })
+            alert_stats['warning'] += 1
+
+        # 机会：高潜力低风险
+        if coin.get('potential_score', 0) >= 75 and coin.get('risk_score', 0) <= 35:
+            alerts_list.append({
+                'type': 'opportunity',
+                'icon': '💎',
+                'symbol': coin['symbol'].replace('USDT', ''),
+                'title': '优质投资机会',
+                'message': f"潜力评分{coin.get('potential_score', 0):.0f}分，风险评分仅{coin.get('risk_score', 0):.0f}分，高潜力低风险组合",
+                'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
+                'change': coin.get('change_24h', 0),
+                'trigger_value': f"潜力: {coin.get('potential_score', 0):.0f}",
+                'time': '5分钟前',
+                'priority': 'high',
+                'priority_text': '高'
+            })
+            alert_stats['opportunity'] += 1
+
+        # 信息：强势突破
+        if coin.get('change_24h', 0) > 15 and '上涨' in coin.get('trend', ''):
+            alerts_list.append({
+                'type': 'info',
+                'icon': '📈',
+                'symbol': coin['symbol'].replace('USDT', ''),
+                'title': '强势上涨信号',
+                'message': f"24小时涨幅{coin.get('change_24h', 0):.2f}%，趋势{coin.get('trend', '未知')}，动量强劲",
+                'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
+                'change': coin.get('change_24h', 0),
+                'trigger_value': None,
+                'time': '10分钟前',
+                'priority': 'low',
+                'priority_text': '低'
+            })
+            alert_stats['info'] += 1
+
+    return alerts_list, alert_stats
+
+
+def _get_rate_limit_metrics() -> Dict[str, float]:
+    metrics = {
+        'ws_subscriptions': 0,
+        'rest_calls_per_minute': 0,
+        'cache_hit_rate': 0.0,
+        'used_weight_1s': 0,
+        'used_weight_1m': 0,
+        'recent_alert_count': count_recent_alerts()
+    }
+
+    if engine and getattr(engine, 'client', None) and hasattr(engine.client, 'get_rate_metrics'):
+        rate_metrics = engine.client.get_rate_metrics()
+        metrics['ws_subscriptions'] = rate_metrics.get('ws_subscriptions', 0)
+        metrics['rest_calls_per_minute'] = rate_metrics.get('rest_calls_last_minute', 0)
+        metrics['used_weight_1s'] = rate_metrics.get('used_weight_1s', 0)
+        metrics['used_weight_1m'] = rate_metrics.get('used_weight_1m', 0)
+
+    if engine and hasattr(engine, 'stats'):
+        hits = engine.stats.get('cache_hits', 0)
+        misses = engine.stats.get('cache_misses', 0)
+        total = hits + misses
+        if total > 0:
+            metrics['cache_hit_rate'] = round(hits / total, 4)
+
+    return metrics
+
+
+def _build_progress_payload(include_alerts: bool = False) -> Dict:
+    metrics = _get_rate_limit_metrics()
+    progress = {}
+    try:
+        if engine and hasattr(engine, 'get_progress'):
+            progress = engine.get_progress()
+        else:
+            with data_lock:
+                progress = {
+                    'status': 'scanning' if is_scanning else 'idle',
+                    'total': len(ranking_data),
+                    'completed': len(ranking_data),
+                    'failed': 0,
+                    'percentage': 100 if not is_scanning else 0,
+                    'current': ranking_data[0].get('symbol') if ranking_data else None,
+                    'eta_seconds': 0
+                }
+    except Exception as exc:
+        logger.error(f"构建进度信息失败: {exc}")
+        progress = {
+            'status': 'idle',
+            'percentage': 0,
+            'total': 0,
+            'completed': 0,
+            'failed': 0,
+            'eta_seconds': 0
+        }
+
+    progress.setdefault('status', 'idle')
+    progress['metrics'] = metrics
+    progress['recent_alerts'] = metrics['recent_alert_count']
+
+    if include_alerts:
+        alerts_list, alert_stats = _generate_alerts_snapshot()
+        record_alert_events(alerts_list)
+        progress['alerts'] = {
+            'count': len(alerts_list),
+            'stats': alert_stats
+        }
+
+    return progress
+
+
+def _build_stats_snapshot() -> Dict:
+    with data_lock:
+        coins_tracked = len(ranking_data)
+
+    stats = {
+        'system': {
+            'uptime_seconds': (datetime.now() - system_status['start_time']).total_seconds(),
+            'total_scans': system_status['total_scans'],
+            'successful_scans': system_status['successful_scans'],
+            'failed_scans': system_status['failed_scans'],
+            'last_scan_duration': system_status['last_scan_duration'],
+            'coins_tracked': coins_tracked
+        },
+        'engine': {
+            'type': 'optimized' if hasattr(engine, 'scan_and_rank_concurrent') else 'standard'
+        }
+    }
+
+    if engine and hasattr(engine, 'stats'):
+        engine_stats = engine.stats.copy()
+        total_cache_access = engine_stats.get('cache_hits', 0) + engine_stats.get('cache_misses', 0)
+        if total_cache_access > 0:
+            engine_stats['cache_hit_rate'] = round(
+                (engine_stats.get('cache_hits', 0) / total_cache_access) * 100, 2
+            )
+        else:
+            engine_stats['cache_hit_rate'] = 0
+        stats['engine'].update(engine_stats)
+
+    metrics = _get_rate_limit_metrics()
+    stats['engine']['metrics'] = metrics
+    stats['system']['recent_alerts'] = metrics['recent_alert_count']
+
+    return stats
+
+
+def _json_default(obj):
+    if isinstance(obj, (datetime,)):
+        return obj.isoformat()
+    return str(obj)
+
+
+@app.route('/api/alerts')
+def api_alerts():
+    """轻量告警API - 基于 recommendation / risk_score / confidence 的实时评估"""
+    try:
+        with data_lock:
+            rows = list(ranking_data)
+        payload = light_alert_engine.evaluate_batch(rows)
+        return jsonify(payload)
+    except Exception as e:
+        logger.error(f"生成告警失败: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 def background_scan_loop(config_path: str, scan_interval: int = 300):
@@ -674,126 +1095,27 @@ def alerts():
         except Exception as e:
             logger.warning(f"读取配置失败: {e}")
             title = '币安现货排行榜'
-        
+        alerts_list, alert_stats = _generate_alerts_snapshot()
+        record_alert_events(alerts_list)
+        alert_rules = _default_alert_rules()
+
+        # 预警历史（示例数据保持不变）
+        alert_history = []
         with data_lock:
-            # 生成预警数据
-            alerts_list = []
-            alert_stats = {
-                'critical': 0,
-                'warning': 0,
-                'info': 0,
-                'opportunity': 0
-            }
-            
-            for coin in ranking_data[:30]:
-                # 紧急预警：RSI极度超买或超卖
-                if coin.get('rsi', 50) > 80:
-                    alerts_list.append({
-                        'type': 'critical',
-                        'icon': '🚨',
-                        'symbol': coin['symbol'].replace('USDT', ''),
-                        'title': 'RSI严重超买警告',
-                        'message': f"RSI指标高达{coin.get('rsi', 0):.0f}，远超80超买线，存在回调风险",
-                        'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
-                        'change': coin.get('change_24h', 0),
-                        'trigger_value': f"RSI: {coin.get('rsi', 0):.0f}",
-                        'time': '刚刚',
-                        'priority': 'high',
-                        'priority_text': '高'
-                    })
-                    alert_stats['critical'] += 1
-                elif coin.get('rsi', 50) < 20:
-                    alerts_list.append({
-                        'type': 'opportunity',
-                        'icon': '✅',
-                        'symbol': coin['symbol'].replace('USDT', ''),
-                        'title': 'RSI极度超卖机会',
-                        'message': f"RSI指标低至{coin.get('rsi', 0):.0f}，远低于30超卖线，可能存在反弹机会",
-                        'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
-                        'change': coin.get('change_24h', 0),
-                        'trigger_value': f"RSI: {coin.get('rsi', 0):.0f}",
-                        'time': '1分钟前',
-                        'priority': 'high',
-                        'priority_text': '高'
-                    })
-                    alert_stats['opportunity'] += 1
-                
-                # 警告：高风险币种
-                if coin.get('risk_score', 0) > 80:
-                    alerts_list.append({
-                        'type': 'warning',
-                        'icon': '⚠️',
-                        'symbol': coin['symbol'].replace('USDT', ''),
-                        'title': '高风险警告',
-                        'message': f"风险评分{coin.get('risk_score', 0):.0f}分，波动率过大，建议谨慎操作",
-                        'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
-                        'change': coin.get('change_24h', 0),
-                        'trigger_value': f"风险: {coin.get('risk_score', 0):.0f}/100",
-                        'time': '3分钟前',
-                        'priority': 'medium',
-                        'priority_text': '中'
-                    })
-                    alert_stats['warning'] += 1
-                
-                # 机会：高潜力低风险
-                if coin.get('potential_score', 0) >= 75 and coin.get('risk_score', 0) <= 35:
-                    alerts_list.append({
-                        'type': 'opportunity',
-                        'icon': '💎',
-                        'symbol': coin['symbol'].replace('USDT', ''),
-                        'title': '优质投资机会',
-                        'message': f"潜力评分{coin.get('potential_score', 0):.0f}分，风险评分仅{coin.get('risk_score', 0):.0f}分，高潜力低风险组合",
-                        'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
-                        'change': coin.get('change_24h', 0),
-                        'trigger_value': f"潜力: {coin.get('potential_score', 0):.0f}",
-                        'time': '5分钟前',
-                        'priority': 'high',
-                        'priority_text': '高'
-                    })
-                    alert_stats['opportunity'] += 1
-                
-                # 信息：强势突破
-                if coin.get('change_24h', 0) > 15 and '上涨' in coin.get('trend', ''):
-                    alerts_list.append({
-                        'type': 'info',
-                        'icon': '📈',
-                        'symbol': coin['symbol'].replace('USDT', ''),
-                        'title': '强势上涨信号',
-                        'message': f"24小时涨幅{coin.get('change_24h', 0):.2f}%，趋势{coin.get('trend', '未知')}，动量强劲",
-                        'price': f"{coin.get('price', 0):.8f}".rstrip('0').rstrip('.'),
-                        'change': coin.get('change_24h', 0),
-                        'trigger_value': None,
-                        'time': '10分钟前',
-                        'priority': 'low',
-                        'priority_text': '低'
-                    })
-                    alert_stats['info'] += 1
-            
-            # 预警规则
-            alert_rules = [
-                {'id': '1', 'name': 'RSI超买预警', 'condition': 'RSI > 70', 'enabled': True},
-                {'id': '2', 'name': 'RSI超卖提醒', 'condition': 'RSI < 30', 'enabled': True},
-                {'id': '3', 'name': '价格突破', 'condition': '突破阻力位', 'enabled': False},
-                {'id': '4', 'name': '成交量异常', 'condition': '成交量 > 3倍均值', 'enabled': True},
-                {'id': '5', 'name': '高潜力机会', 'condition': '潜力 ≥ 75 且 风险 ≤ 35', 'enabled': True},
-            ]
-            
-            # 预警历史
-            alert_history = []
-            import random
-            from datetime import datetime, timedelta
-            for i in range(50):
-                minutes_ago = random.randint(0, 1440)
-                time_str = f"{minutes_ago}分钟前" if minutes_ago < 60 else f"{minutes_ago//60}小时前"
-                alert_history.append({
-                    'time': time_str,
-                    'symbol': random.choice([c['symbol'].replace('USDT', '') for c in ranking_data[:20]]),
-                    'title': random.choice(['RSI超买警告', 'RSI超卖机会', '强势上涨', '高潜力机会']),
-                    'type': random.choice(['critical', 'warning', 'info', 'opportunity'])
-                })
-            
+            sample_symbols = [c['symbol'].replace('USDT', '') for c in ranking_data[:20]]
             update_time = last_update.strftime('%Y-%m-%d %H:%M:%S') if last_update else '未更新'
             scanning = is_scanning
+
+        import random
+        for i in range(50):
+            minutes_ago = random.randint(0, 1440)
+            time_str = f"{minutes_ago}分钟前" if minutes_ago < 60 else f"{minutes_ago//60}小时前"
+            alert_history.append({
+                'time': time_str,
+                'symbol': random.choice(sample_symbols) if sample_symbols else 'N/A',
+                'title': random.choice(['RSI超买警告', 'RSI超卖机会', '强势上涨', '高潜力机会']),
+                'type': random.choice(['critical', 'warning', 'info', 'opportunity'])
+            })
         
         return render_template(
             'alerts.html',
@@ -983,32 +1305,40 @@ def api_announcements():
 
 
 @app.route('/api/category/<category>')
-def api_category(category):
-    """获取指定分类的币种数据"""
+def api_category(category: str):
+    """获取指定分类的币种数据（含分类级限流与缓存）"""
+    normalized = category.lower()
+    if normalized not in CATEGORY_CONFIG:
+        return jsonify({'success': False, 'message': f'未知分类: {category}'}), 404
+
+    state = _get_category_state(normalized)
+    if not state:
+        return jsonify({'success': False, 'message': 'category state unavailable'}), 500
+
+    data, from_cache = state.get_cached()
     try:
-        with data_lock:
-            if category == 'all':
-                data = ranking_data
-            elif category in ranking_data_by_category:
-                data = ranking_data_by_category[category]
-            else:
-                return jsonify({
-                    'success': False,
-                    'message': f'未知分类: {category}'
-                }), 404
-            
-            return jsonify({
-                'success': True,
-                'category': category,
-                'data': data,
-                'count': len(data)
-            })
-    except Exception as e:
-        logger.error(f"获取分类数据失败: {e}")
+        if data is None:
+            data = _compute_category_rows(normalized)
+            state.update_cache(data)
+
+        metadata = state.metadata(from_cache)
+        return jsonify({
+            'success': True,
+            'category': normalized,
+            'data': data,
+            'count': len(data),
+            'category_metrics': metadata
+        })
+    except RuntimeError as exc:
         return jsonify({
             'success': False,
-            'error': str(e)
-        }), 500
+            'error': str(exc),
+            'throttle': True,
+            'retry_after': 2
+        }), 429
+    except Exception as e:
+        logger.error(f"获取分类数据失败: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @app.route('/api/progress')
@@ -1017,25 +1347,11 @@ def api_progress():
     global engine
     
     try:
-        if engine and hasattr(engine, 'get_progress'):
-            progress = engine.get_progress()
-            return jsonify({
-                'success': True,
-                'progress': progress
-            })
-        else:
-            # 标准引擎，返回简单状态
-            with data_lock:
-                return jsonify({
-                    'success': True,
-                    'progress': {
-                        'status': 'scanning' if is_scanning else 'idle',
-                        'total': len(ranking_data),
-                        'completed': len(ranking_data),
-                        'percentage': 100 if not is_scanning else 0,
-                        'message': '正在扫描...' if is_scanning else '就绪'
-                    }
-                })
+        progress = _build_progress_payload()
+        return jsonify({
+            'success': True,
+            'progress': progress
+        })
     except Exception as e:
         logger.error(f"获取进度失败: {e}")
         return jsonify({
@@ -1044,36 +1360,32 @@ def api_progress():
         }), 500
 
 
+@app.route('/progress/stream')
+def progress_stream():
+    """
+    Server-Sent Events 推送实时扫描进度。
+    ⚠️ 请勿在 Flask 内置开发服务器上用于高并发，生产推荐 gevent/gthread 或 Uvicorn Worker。
+    """
+
+    def event_stream():
+        while True:
+            payload = {
+                'progress': _build_progress_payload(include_alerts=True),
+                'stats': _build_stats_snapshot()
+            }
+            yield f"data: {json.dumps(payload, default=_json_default, ensure_ascii=False)}\n\n"
+            time.sleep(SSE_REFRESH_INTERVAL)
+
+    return Response(stream_with_context(event_stream()), mimetype='text/event-stream')
+
+
 @app.route('/api/stats')
 def api_stats():
     """API接口 - 返回性能统计"""
     global engine, system_status
     
     try:
-        stats = {
-            'system': {
-                'uptime_seconds': (datetime.now() - system_status['start_time']).total_seconds(),
-                'total_scans': system_status['total_scans'],
-                'successful_scans': system_status['successful_scans'],
-                'failed_scans': system_status['failed_scans'],
-                'last_scan_duration': system_status['last_scan_duration'],
-                'coins_tracked': len(ranking_data)
-            },
-            'engine': {
-                'type': 'optimized' if hasattr(engine, 'scan_and_rank_concurrent') else 'standard'
-            }
-        }
-        
-        # 如果是优化版引擎，添加详细统计
-        if engine and hasattr(engine, 'stats'):
-            engine_stats = engine.stats.copy()
-            total_cache_access = engine_stats['cache_hits'] + engine_stats['cache_misses']
-            if total_cache_access > 0:
-                engine_stats['cache_hit_rate'] = round((engine_stats['cache_hits'] / total_cache_access) * 100, 2)
-            else:
-                engine_stats['cache_hit_rate'] = 0
-            stats['engine'].update(engine_stats)
-        
+        stats = _build_stats_snapshot()
         return jsonify({
             'success': True,
             'stats': stats
@@ -1128,4 +1440,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

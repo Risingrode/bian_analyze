@@ -13,6 +13,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 from binance_client import BinanceDataCollector
 from technical_analyzer import TechnicalAnalyzer
+from advanced_scoring import AdvancedScoringEngine
+from error_handler import retry_on_failure, safe_execute, error_handler
+from data_validator import data_validator
 
 
 class OptimizedSpotRankingEngine:
@@ -21,6 +24,7 @@ class OptimizedSpotRankingEngine:
     def __init__(self, binance_client: BinanceDataCollector, max_workers: int = 10):
         self.client = binance_client
         self.analyzer = TechnicalAnalyzer()
+        self.advanced_scorer = AdvancedScoringEngine()  # 高级评分引擎
         self.logger = logging.getLogger(__name__)
         self.max_workers = max_workers  # 并发工作线程数
         
@@ -194,20 +198,53 @@ class OptimizedSpotRankingEngine:
                 self.logger.warning(f"{symbol}: 数据解析失败: {e}")
                 return None
             
-            # 技术分析
+            # 技术分析（带验证）
             try:
                 tech_1h = self.analyzer.comprehensive_analysis(klines['1h'])
                 tech_4h = self.analyzer.comprehensive_analysis(klines['4h'])
                 tech_1d = self.analyzer.comprehensive_analysis(klines['1d'])
                 
-                if not tech_1h or not tech_4h or not tech_1d:
-                    return None
+                # 验证技术分析结果
+                for tech, period in [(tech_1h, '1h'), (tech_4h, '4h'), (tech_1d, '1d')]:
+                    if not tech:
+                        return None
+                    is_valid, error_msg = data_validator.validate_technical_indicators(tech)
+                    if not is_valid:
+                        self.logger.debug(f"{symbol} {period} 技术分析无效: {error_msg}")
+                        return None
+                        
             except Exception as e:
                 self.logger.warning(f"{symbol}: 技术分析失败: {e}")
                 return None
             
-            # 计算评分
+            # 使用高级评分系统计算
             try:
+                scoring_result = self.advanced_scorer.calculate_comprehensive_score(
+                    symbol=symbol,
+                    klines_1h=klines['1h'],
+                    klines_4h=klines['4h'],
+                    klines_1d=klines['1d'],
+                    tech_1h=tech_1h,
+                    tech_4h=tech_4h,
+                    tech_1d=tech_1d,
+                    ticker_24h=ticker_24h
+                )
+                
+                potential_score = scoring_result['potential_score']
+                risk_score = scoring_result['risk_score']
+                confidence = scoring_result['confidence']
+                breakdown = scoring_result['breakdown']
+                recommendation = scoring_result['recommendation']
+                
+                # 趋势判断（保留原有逻辑作为补充）
+                trend = self._determine_trend(tech_1h, tech_4h, tech_1d)
+                
+                # 获取K线形态详情
+                pattern_details = self.advanced_scorer.get_pattern_details(klines['1d'])
+                
+            except Exception as e:
+                self.logger.warning(f"{symbol}: 高级评分失败，使用简化评分: {e}")
+                # 降级到简化评分
                 potential_score = self._calculate_potential_score(
                     tech_1h, tech_4h, tech_1d, ticker_24h
                 )
@@ -215,17 +252,23 @@ class OptimizedSpotRankingEngine:
                     tech_1h, tech_4h, tech_1d, ticker_24h
                 )
                 trend = self._determine_trend(tech_1h, tech_4h, tech_1d)
-            except Exception as e:
-                self.logger.warning(f"{symbol}: 评分计算失败: {e}")
-                return None
+                confidence = 50.0
+                breakdown = {}
+                recommendation = "观望"
+                pattern_details = {'patterns': [], 'summary': {}}
             
-            # 组装结果
-            # 安全提取指标值
+            # 组装结果（安全提取指标值）
             rsi_1h_info = tech_1h.get('rsi', {})
-            rsi_1h_val = float(rsi_1h_info.get('value', 50) if isinstance(rsi_1h_info, dict) else 50)
+            rsi_1h_val = data_validator.sanitize_score(
+                float(rsi_1h_info.get('value', 50) if isinstance(rsi_1h_info, dict) else 50),
+                0, 100
+            )
             
             rsi_1d_info = tech_1d.get('rsi', {})
-            rsi_1d_val = float(rsi_1d_info.get('value', 50) if isinstance(rsi_1d_info, dict) else 50)
+            rsi_1d_val = data_validator.sanitize_score(
+                float(rsi_1d_info.get('value', 50) if isinstance(rsi_1d_info, dict) else 50),
+                0, 100
+            )
             
             macd_info = tech_1d.get('macd', {})
             macd_sig = macd_info.get('signal', 'neutral') if isinstance(macd_info, dict) else 'neutral'
@@ -233,8 +276,48 @@ class OptimizedSpotRankingEngine:
             vol_info = tech_1d.get('volume', {})
             vol_trend = vol_info.get('trend', 'normal') if isinstance(vol_info, dict) else 'normal'
             
+            # 清理评分数据
+            potential_score = data_validator.sanitize_score(potential_score, 0, 100)
+            risk_score = data_validator.sanitize_score(risk_score, 0, 100)
+            confidence = data_validator.sanitize_score(confidence, 0, 100)
+            breakdown = data_validator.sanitize_dict(breakdown, 50.0)
+            
+            # 计算支撑位和阻力位
+            support = low_24h
+            resistance = high_24h
+            
+            # 提取更多技术指标
+            ma_info = tech_1d.get('ma', {})
+            ma_position = ma_info.get('position', '未知') if isinstance(ma_info, dict) else '未知'
+            
+            # 生成交易信号
+            signals = []
+            if rsi_1d_val < 30:
+                signals.append('RSI超卖')
+            elif rsi_1d_val > 70:
+                signals.append('RSI超买')
+            
+            if macd_sig == 'bullish':
+                signals.append('MACD金叉')
+            elif macd_sig == 'bearish':
+                signals.append('MACD死叉')
+            
+            if vol_trend == 'increasing':
+                signals.append('成交量放大')
+            
+            # 动量判断
+            if price_change_24h > 10:
+                momentum = '强'
+            elif price_change_24h > 3:
+                momentum = '中'
+            elif price_change_24h < -10:
+                momentum = '弱'
+            else:
+                momentum = '中'
+            
             result = {
                 'symbol': symbol,
+                'price': current_price,  # 详情页需要的字段名
                 'current_price': current_price,
                 'change_24h': price_change_24h,
                 'volume_24h': volume_24h,
@@ -242,11 +325,22 @@ class OptimizedSpotRankingEngine:
                 'low_24h': low_24h,
                 'potential_score': potential_score,
                 'risk_score': risk_score,
+                'confidence': confidence,  # 新增：信号置信度
                 'trend': trend,
+                'momentum': momentum,
+                'recommendation': recommendation,  # 新增：交易建议
+                'rsi': rsi_1d_val,  # 详情页需要的字段名
                 'rsi_1h': rsi_1h_val,
                 'rsi_1d': rsi_1d_val,
                 'macd_signal': macd_sig,
+                'ma_position': ma_position,
                 'volume_trend': vol_trend,
+                'support': support,
+                'resistance': resistance,
+                'signals': signals,
+                'score_breakdown': breakdown,  # 新增：评分明细
+                'candlestick_patterns': pattern_details['patterns'],  # 新增：K线形态
+                'pattern_summary': pattern_details['summary'],  # 新增：形态摘要
                 'analysis_time': time.time() - analysis_start
             }
             

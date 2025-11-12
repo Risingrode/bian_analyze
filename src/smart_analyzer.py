@@ -8,7 +8,8 @@ import asyncio
 import logging
 from datetime import datetime
 from typing import Dict, List
-import yaml
+
+from config_manager import ConfigManagerError, get_config_manager
 
 from market_monitor import MultiMarketMonitor
 from opportunity_finder import OpportunityFinder
@@ -21,9 +22,11 @@ class SmartAnalyzer:
     """智能分析系统 - 专注投资机会"""
     
     def __init__(self, config_path: str = 'config/config.yaml'):
-        # 加载配置
-        with open(config_path, 'r', encoding='utf-8') as f:
-            self.config = yaml.safe_load(f)
+        self.config_manager = get_config_manager(config_path)
+        try:
+            self.config = self.config_manager.get_config()
+        except ConfigManagerError as exc:
+            raise RuntimeError(f"无法加载配置文件 {config_path}: {exc}") from exc
         
         # 设置日志
         self.logger = logging.getLogger(__name__)

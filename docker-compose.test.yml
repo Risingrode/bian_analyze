@@ -1,0 +1,315 @@
+version: '3.8'
+
+# 测试环境专用Docker Compose配置
+
+services:
+  # Redis测试实例
+  redis-test:
+    image: redis:7-alpine
+    container_name: defi-redis-test
+    ports:
+      - "6380:6379"
+    command: redis-server --port 6379 --bind 0.0.0.0
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+  # 区块链数据服务测试
+  blockchain-data-test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.blockchain
+    container_name: defi-blockchain-data-test
+    ports:
+      - "9087:8087"
+    environment:
+      - SERVICE_NAME=blockchain-data-test
+      - SERVICE_PORT=8087
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - ETHEREUM_API_KEY=test_key
+      - BSC_API_KEY=test_key
+      - LOG_LEVEL=DEBUG
+      - TEST_MODE=true
+    volumes:
+      - ./logs/test:/app/logs
+      - ./tests:/app/tests
+    depends_on:
+      redis-test:
+        condition: service_healthy
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8087/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # AI咨询服务测试
+  ai-advisory-test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ai
+    container_name: defi-ai-advisory-test
+    ports:
+      - "9088:8088"
+    environment:
+      - SERVICE_NAME=ai-advisory-test
+      - SERVICE_PORT=8088
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - MODEL_STORAGE_PATH=/app/models
+      - LOG_LEVEL=DEBUG
+      - TEST_MODE=true
+    volumes:
+      - ./logs/test:/app/logs
+      - ./tests:/app/tests
+      - ./models:/app/models
+    depends_on:
+      redis-test:
+        condition: service_healthy
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # DeFi分析服务测试
+  defi-analytics-test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.defi
+    container_name: defi-defi-analytics-test
+    ports:
+      - "9089:8089"
+    environment:
+      - SERVICE_NAME=defi-analytics-test
+      - SERVICE_PORT=8089
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - LOG_LEVEL=DEBUG
+      - TEST_MODE=true
+    volumes:
+      - ./logs/test:/app/logs
+      - ./tests:/app/tests
+    depends_on:
+      redis-test:
+        condition: service_healthy
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8089/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # 社交情绪服务测试
+  social-sentiment-test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sentiment
+    container_name: defi-social-sentiment-test
+    ports:
+      - "9090:8090"
+    environment:
+      - SERVICE_NAME=social-sentiment-test
+      - SERVICE_PORT=8090
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - LOG_LEVEL=DEBUG
+      - TEST_MODE=true
+      - MOCK_SOCIAL_APIS=true
+    volumes:
+      - ./logs/test:/app/logs
+      - ./tests:/app/tests
+    depends_on:
+      redis-test:
+        condition: service_healthy
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # 编排服务测试
+  orchestration-test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.orchestration
+    container_name: defi-orchestration-test
+    ports:
+      - "9091:8091"
+    environment:
+      - SERVICE_NAME=orchestration-test
+      - SERVICE_PORT=8091
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - LOG_LEVEL=DEBUG
+      - TEST_MODE=true
+    volumes:
+      - ./logs/test:/app/logs
+      - ./tests:/app/tests
+    depends_on:
+      redis-test:
+        condition: service_healthy
+    networks:
+      - defi-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # 测试运行器
+  test-runner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.test
+    container_name: defi-test-runner
+    environment:
+      - TEST_ENVIRONMENT=docker
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - SERVICES_ENDPOINTS=http://blockchain-data-test:8087,http://ai-advisory-test:8088,http://defi-analytics-test:8089,http://social-sentiment-test:8090,http://orchestration-test:8091
+      - LOG_LEVEL=DEBUG
+    volumes:
+      - ./tests:/app/tests
+      - ./logs/test:/app/logs
+      - ./test_results:/app/test_results
+    depends_on:
+      - blockchain-data-test
+      - ai-advisory-test
+      - defi-analytics-test
+      - social-sentiment-test
+      - orchestration-test
+    networks:
+      - defi-test-network
+    command: ["python", "-m", "pytest", "tests/", "-v", "--tb=short", "--html=/app/test_results/test_report.html", "--self-contained-html"]
+
+  # 集成测试运行器
+  integration-test-runner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.test
+    container_name: defi-integration-test-runner
+    environment:
+      - TEST_ENVIRONMENT=docker
+      - REDIS_HOST=redis-test
+      - REDIS_PORT=6379
+      - INTEGRATION_TEST=true
+      - LOG_LEVEL=DEBUG
+    volumes:
+      - ./tests:/app/tests
+      - ./logs/test:/app/logs
+      - ./test_results:/app/test_results
+    depends_on:
+      - blockchain-data-test
+      - ai-advisory-test
+      - defi-analytics-test
+      - social-sentiment-test
+      - orchestration-test
+    networks:
+      - defi-test-network
+    profiles:
+      - integration
+    command: ["python", "-u", "tests/test_microservices_integration.py"]
+
+  # 部署测试运行器
+  deployment-test-runner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.test
+    container_name: defi-deployment-test-runner
+    environment:
+      - TEST_ENVIRONMENT=docker
+      - DEPLOYMENT_TEST=true
+      - DOCKER_COMPOSE_FILE=/app/docker-compose.test.yml
+      - LOG_LEVEL=DEBUG
+    volumes:
+      - .:/app
+      - ./logs/test:/app/logs
+      - ./test_results:/app/test_results
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - blockchain-data-test
+      - ai-advisory-test
+      - defi-analytics-test
+      - social-sentiment-test
+      - orchestration-test
+    networks:
+      - defi-test-network
+    profiles:
+      - deployment
+    command: ["python", "-u", "tests/test_deployment.py"]
+
+  # 监控测试
+  prometheus-test:
+    image: prom/prometheus:latest
+    container_name: defi-prometheus-test
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - defi-test-network
+    profiles:
+      - monitoring
+
+  # 负载测试工具
+  load-test:
+    image: loadimpact/k6:latest
+    container_name: defi-load-test
+    volumes:
+      - ./tests/load_tests:/scripts
+    environment:
+      - K6_OUT=influxdb=http://influxdb-test:8086/k6
+    depends_on:
+      - influxdb-test
+    networks:
+      - defi-test-network
+    profiles:
+      - load
+    command: ["run", "/scripts/load_test.js"]
+
+  # 测试用的InfluxDB
+  influxdb-test:
+    image: influxdb:2.7-alpine
+    container_name: defi-influxdb-test
+    ports:
+      - "8087:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: test
+      DOCKER_INFLUXDB_INIT_PASSWORD: test_password
+      DOCKER_INFLUXDB_INIT_ORG: test_org
+      DOCKER_INFLUXDB_INIT_BUCKET: test_bucket
+    networks:
+      - defi-test-network
+    profiles:
+      - monitoring
+      - load
+
+networks:
+  defi-test-network:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.21.0.0/16
+
+volumes:
+  test_results:
+    driver: local

@@ -20,9 +20,9 @@ from datetime import datetime
 from typing import Dict, List
 
 from flask import Flask, render_template, jsonify
-import yaml
 import logging
 
+from config_manager import ConfigManagerError, get_config_manager
 from smart_analyzer import SmartAnalyzer
 
 
@@ -31,6 +31,15 @@ app = Flask(__name__, template_folder="../templates", static_folder="../static")
 analyzer: SmartAnalyzer | None = None
 latest_results: Dict | None = None
 lock = threading.Lock()
+CONFIG_MANAGER = get_config_manager()
+
+
+def _get_cached_config() -> Dict:
+    try:
+        return CONFIG_MANAGER.get_config()
+    except ConfigManagerError as exc:
+        logging.warning(f"读取配置失败: {exc}")
+        return {}
 
 
 def bg_scan_loop(cfg_path: str, interval: int = 60):
@@ -53,8 +62,7 @@ def bg_scan_loop(cfg_path: str, interval: int = 60):
 @app.route("/")
 def index():
     """主页 - 显示分类的市场分析"""
-    with open('config/config.yaml', 'r', encoding='utf-8') as f:
-        cfg = yaml.safe_load(f)
+    cfg = _get_cached_config()
     title = cfg.get('dashboard', {}).get('title', '币安行情分析 - 暗黑版')
     
     # 获取数据
@@ -126,4 +134,3 @@ if __name__ == '__main__':
         format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
     )
     main()
-

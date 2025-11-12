@@ -6,7 +6,6 @@
 import gc
 import sys
 import os
-import psutil
 import threading
 import time
 import logging
@@ -18,6 +17,61 @@ import pandas as pd
 from datetime import datetime, timedelta
 import signal
 import functools
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+try:
+    import psutil  # type: ignore
+except ImportError:
+    psutil = None  # type: ignore
+
+try:
+    import resource  # type: ignore
+except ImportError:
+    resource = None  # type: ignore
+
+
+def _fallback_virtual_memory():
+    """Fallback for environments without psutil."""
+    total = 0
+    available = 0
+    try:
+        with open("/proc/meminfo", "r") as fh:
+            for line in fh:
+                if line.startswith("MemTotal"):
+                    total = int(line.split(":")[1].strip().split()[0]) * 1024
+                elif line.startswith("MemAvailable"):
+                    available = int(line.split(":")[1].strip().split()[0]) * 1024
+    except FileNotFoundError:
+        pass
+    if available == 0:
+        available = max(total - (50 * 1024 * 1024), 0)  # rough estimate 50MB reserved
+    return SimpleNamespace(total=total, available=available)
+
+
+def _fallback_process():
+    """Return a minimal process-like object providing memory_info()."""
+    def _memory_info():
+        rss = 0
+        if resource:
+            usage = resource.getrusage(resource.RUSAGE_SELF)
+            rss = usage.ru_maxrss
+            if sys.platform.startswith("linux"):
+                rss *= 1024  # ru_maxrss in KB on Linux
+        return SimpleNamespace(rss=rss, vms=rss)
+    return SimpleNamespace(memory_info=_memory_info)
+
+
+def _get_process_handle():
+    if psutil:
+        return psutil.Process()
+    return _fallback_process()
+
+
+def _get_virtual_memory():
+    if psutil:
+        return psutil.virtual_memory()
+    return _fallback_virtual_memory()
 
 
 class MemoryOptimizer:
@@ -29,7 +83,7 @@ class MemoryOptimizer:
         self.logger = logging.getLogger(__name__)
         
         # 内存使用监控
-        self.process = psutil.Process()
+        self.process = _get_process_handle()
         self.initial_memory = self.get_memory_usage()
         self.memory_stats = {
             'peak_memory': self.initial_memory,
@@ -76,13 +130,22 @@ class MemoryOptimizer:
     def get_memory_usage(self) -> Dict[str, float]:
         """获取当前内存使用情况"""
         memory_info = self.process.memory_info()
+        virtual_mem = _get_virtual_memory()
+        available_mb = getattr(virtual_mem, 'available', 0) / (1024 * 1024)
+        total_bytes = max(getattr(virtual_mem, 'total', 0), 1)
+        total_mb = total_bytes / (1024 * 1024)
+        percent = (
+            self.process.memory_percent()
+            if hasattr(self.process, 'memory_percent')
+            else (memory_info.rss / total_bytes) * 100
+        )
         
         usage = {
             'rss_mb': memory_info.rss / (1024 * 1024),  # 实际使用内存
             'vms_mb': memory_info.vms / (1024 * 1024),  # 虚拟内存
-            'percent': self.process.memory_percent(),
-            'available_mb': psutil.virtual_memory().available / (1024 * 1024),
-            'total_mb': psutil.virtual_memory().total / (1024 * 1024)
+            'percent': percent,
+            'available_mb': available_mb,
+            'total_mb': total_mb
         }
         
         # 更新峰值内存
@@ -655,6 +718,17 @@ class ObjectPool:
                 self.stats['misses'] += 1
                 self.stats['objects_created'] += 1
                 return obj
+
+    @contextmanager
+    def acquire_scoped(self):
+        """
+        Context-manager helper that automatically releases objects back to the pool.
+        """
+        obj = self.acquire()
+        try:
+            yield obj
+        finally:
+            self.release(obj)
     
     def release(self, obj: Any):
         """释放对象回池中"""
@@ -745,13 +819,14 @@ def memory_usage_tracker(func):
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         # 获取初始内存使用
-        process = psutil.Process()
+        process = _get_process_handle()
         initial_memory = process.memory_info().rss / (1024 * 1024)
         
         # 执行函数
         result = func(*args, **kwargs)
         
         # 获取最终内存使用
+        process = _get_process_handle()
         final_memory = process.memory_info().rss / (1024 * 1024)
         memory_increase = final_memory - initial_memory
         
@@ -845,7 +920,7 @@ async def test_memory_optimizer():
         print(f"从对象池获取DataFrame: {df1.shape}")
         
         df_pool.release(df1)
-        print(f"释放DataFrame回对象池")")
+        print("释放DataFrame回对象池")
         
         # 测试4: 内存统计
         print("\n4. 内存统计...")

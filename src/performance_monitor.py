@@ -7,7 +7,6 @@ import time
 import threading
 import logging
 import json
-import psutil
 import os
 from typing import Dict, List, Optional, Callable, Any, Tuple
 from datetime import datetime, timedelta
@@ -19,6 +18,91 @@ import asyncio
 from functools import wraps
 import signal
 import sys
+from types import SimpleNamespace
+
+try:
+    import psutil  # type: ignore
+except ImportError:
+    psutil = None  # type: ignore
+
+try:
+    import resource  # type: ignore
+except ImportError:
+    resource = None  # type: ignore
+
+
+def _fallback_process():
+    """Provide a minimal process object when psutil is unavailable."""
+    pid = os.getpid()
+
+    def _memory_info():
+        rss = 0
+        if resource:
+            usage = resource.getrusage(resource.RUSAGE_SELF)
+            rss = usage.ru_maxrss
+            if sys.platform.startswith("linux"):
+                rss *= 1024
+        return SimpleNamespace(rss=rss, vms=rss)
+
+    def _num_fds():
+        fd_path = f"/proc/{pid}/fd"
+        try:
+            return len(os.listdir(fd_path))
+        except Exception:
+            return 0
+
+    return SimpleNamespace(
+        pid=pid,
+        cpu_percent=lambda interval=None: 0.0,
+        memory_info=_memory_info,
+        num_threads=lambda: threading.active_count(),
+        num_fds=_num_fds
+    )
+
+
+def _get_process_handle():
+    if psutil:
+        return psutil.Process()
+    return _fallback_process()
+
+
+def _get_virtual_memory():
+    if psutil:
+        return psutil.virtual_memory()
+    total = available = 0
+    try:
+        with open("/proc/meminfo", "r") as fh:
+            for line in fh:
+                if line.startswith("MemTotal"):
+                    total = int(line.split(":")[1].strip().split()[0]) * 1024
+                elif line.startswith("MemAvailable"):
+                    available = int(line.split(":")[1].strip().split()[0]) * 1024
+    except FileNotFoundError:
+        pass
+    percent = (1 - (available / total)) * 100 if total else 0
+    return SimpleNamespace(total=total, available=available, percent=percent)
+
+
+def _cpu_percent():
+    if psutil:
+        return psutil.cpu_percent(interval=None)
+    return 0.0
+
+
+def _cpu_count():
+    if psutil:
+        return psutil.cpu_count() or os.cpu_count() or 1
+    return os.cpu_count() or 1
+
+
+def _disk_usage(path: str):
+    if psutil:
+        return psutil.disk_usage(path)
+    stat = os.statvfs(path)
+    total = stat.f_blocks * stat.f_frsize
+    used = (stat.f_blocks - stat.f_bfree) * stat.f_frsize
+    percent = (used / total * 100) if total else 0
+    return SimpleNamespace(total=total, used=used, percent=percent)
 
 
 @dataclass
@@ -54,7 +138,7 @@ class PerformanceMonitor:
         self.current_metrics = {}
         
         # 系统监控
-        self.process = psutil.Process()
+        self.process = _get_process_handle()
         self.initial_system_info = self._get_system_info()
         
         # 自定义指标收集器
@@ -84,8 +168,8 @@ class PerformanceMonitor:
     
     def _get_system_info(self) -> Dict:
         """获取系统信息"""
-        memory = psutil.virtual_memory()
-        cpu_count = psutil.cpu_count()
+        memory = _get_virtual_memory()
+        cpu_count = _cpu_count()
         
         return {
             'cpu_count': cpu_count,
@@ -181,15 +265,15 @@ class PerformanceMonitor:
                 pass  # Windows系统可能不支持
             
             # 系统级指标
-            system_cpu = psutil.cpu_percent(interval=None)
+            system_cpu = _cpu_percent()
             self.record_metric('system.total_cpu_percent', system_cpu, '%')
             
-            system_memory = psutil.virtual_memory()
+            system_memory = _get_virtual_memory()
             self.record_metric('system.total_memory_percent', system_memory.percent, '%')
             self.record_metric('system.available_memory_mb', system_memory.available / (1024**2), 'MB')
             
             # 磁盘使用
-            disk_usage = psutil.disk_usage('/')
+            disk_usage = _disk_usage('/')
             self.record_metric('system.disk_usage_percent', (disk_usage.used / disk_usage.total) * 100, '%')
             
         except Exception as e:
@@ -398,8 +482,9 @@ class PerformanceMonitor:
         # 内存瓶颈
         if 'system.memory_mb' in summary['metrics']:
             memory_metric = summary['metrics']['system.memory_mb']
-            system_memory = psutil.virtual_memory()
-            memory_percent = (memory_metric['average'] / (system_memory.total / (1024**2))) * 100
+            system_memory = _get_virtual_memory()
+            total_mb = max(system_memory.total / (1024**2), 1)
+            memory_percent = (memory_metric['average'] / total_mb) * 100
             
             if memory_percent > 80:
                 bottlenecks.append({
@@ -551,7 +636,7 @@ class AsyncPerformanceMonitor(PerformanceMonitor):
 def create_system_metrics_collector():
     """创建系统指标收集器"""
     def collector():
-        process = psutil.Process()
+        process = _get_process_handle()
         
         return {
             'cpu_percent': process.cpu_percent(interval=None),

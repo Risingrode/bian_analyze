@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import yaml
 from flask import Flask, render_template, jsonify, Response, stream_with_context
 
+from config_manager import ConfigManagerError, get_config_manager
 from binance_client import BinanceDataCollector
 from spot_ranking_engine import SpotRankingEngine
 # 尝试导入优化版引擎
@@ -65,6 +65,17 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+CONFIG_MANAGER = get_config_manager()
+
+
+def _get_cached_config(force_reload: bool = False) -> Dict[str, Any]:
+    """Return cached dashboard config with graceful degradation."""
+    try:
+        return CONFIG_MANAGER.get_config(force_reload=force_reload)
+    except ConfigManagerError as exc:
+        logger.warning(f"读取配置失败: {exc}")
+        return {}
 
 SSE_REFRESH_INTERVAL = 2.0  # seconds
 ALERT_WINDOW_SECONDS = 300  # seconds
@@ -489,10 +500,10 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
     global engine, ranking_data, ranking_data_by_category, announcements, last_update, is_scanning, scan_error_count, last_error, system_status
     
     # 初始化
+    config_manager = get_config_manager(config_path)
     try:
-        with open(config_path, 'r', encoding='utf-8') as f:
-            config = yaml.safe_load(f)
-        
+        config = config_manager.get_config()
+
         api_key = config.get('binance', {}).get('api_key', '')
         api_secret = config.get('binance', {}).get('api_secret', '')
         
@@ -514,7 +525,9 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
         logger.info("=" * 80)
         logger.info("🚀 现货排行榜引擎启动成功")
         logger.info("=" * 80)
-        
+    except ConfigManagerError as exc:
+        logger.error(f"❌ 读取配置失败: {exc}")
+        return
     except Exception as e:
         logger.error(f"❌ 引擎初始化失败: {e}", exc_info=True)
         return
@@ -699,14 +712,8 @@ def index():
 def dashboard():
     """仪表盘页面"""
     try:
-        # 读取配置
-        try:
-            with open('config/config.yaml', 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            title = config.get('dashboard', {}).get('title', '币安现货排行榜')
-        except Exception as e:
-            logger.warning(f"读取配置失败: {e}")
-            title = '币安现货排行榜'
+        config = _get_cached_config()
+        title = config.get('dashboard', {}).get('title', '币安现货排行榜')
         
         # 获取币安公告
         announcements = []
@@ -813,14 +820,8 @@ def dashboard():
 def ranking():
     """排行榜页面 - 增强错误处理"""
     try:
-        # 读取配置
-        try:
-            with open('config/config.yaml', 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            title = config.get('dashboard', {}).get('title', '币安现货排行榜')
-        except Exception as e:
-            logger.warning(f"读取配置失败: {e}")
-            title = '币安现货排行榜'
+        config = _get_cached_config()
+        title = config.get('dashboard', {}).get('title', '币安现货排行榜')
         
         with data_lock:
             # 获取Top 50显示
@@ -952,14 +953,8 @@ def coin_detail(symbol):
 def market_analysis():
     """市场分析页面"""
     try:
-        # 读取配置
-        try:
-            with open('config/config.yaml', 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            title = config.get('dashboard', {}).get('title', '币安现货排行榜')
-        except Exception as e:
-            logger.warning(f"读取配置失败: {e}")
-            title = '币安现货排行榜'
+        config = _get_cached_config()
+        title = config.get('dashboard', {}).get('title', '币安现货排行榜')
         
         with data_lock:
             total = len(ranking_data) or 1
@@ -1087,14 +1082,8 @@ def market_analysis():
 def alerts():
     """智能预警页面"""
     try:
-        # 读取配置
-        try:
-            with open('config/config.yaml', 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            title = config.get('dashboard', {}).get('title', '币安现货排行榜')
-        except Exception as e:
-            logger.warning(f"读取配置失败: {e}")
-            title = '币安现货排行榜'
+        config = _get_cached_config()
+        title = config.get('dashboard', {}).get('title', '币安现货排行榜')
         alerts_list, alert_stats = _generate_alerts_snapshot()
         record_alert_events(alerts_list)
         alert_rules = _default_alert_rules()
@@ -1143,15 +1132,8 @@ def progress_page():
 def settings():
     """设置页面"""
     try:
-        # 读取配置
-        try:
-            with open('config/config.yaml', 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            title = config.get('dashboard', {}).get('title', '币安现货排行榜')
-        except Exception as e:
-            logger.warning(f"读取配置失败: {e}")
-            title = '币安现货排行榜'
-            config = {}
+        config = _get_cached_config()
+        title = config.get('dashboard', {}).get('title', '币安现货排行榜')
         
         # 系统配置
         system_config = {
@@ -1400,9 +1382,7 @@ def api_stats():
 
 def main():
     """启动应用"""
-    # 读取配置
-    with open('config/config.yaml', 'r', encoding='utf-8') as f:
-        config = yaml.safe_load(f)
+    config = _get_cached_config(force_reload=True)
     
     # 获取配置
     host = config.get('dashboard', {}).get('host', '0.0.0.0')

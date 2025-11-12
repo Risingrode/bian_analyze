@@ -6,7 +6,7 @@
 import asyncio
 import pandas as pd
 import numpy as np
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Dict, List, Tuple, Optional, Any, TYPE_CHECKING
 from datetime import datetime, timedelta
 import logging
 import time
@@ -14,6 +14,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 import json
 import hashlib
+
+if TYPE_CHECKING:
+    from performance_monitor import PerformanceMonitor
 
 from binance_client_async import AsyncBinanceDataCollector
 from technical_analyzer_cached import CachedTechnicalAnalyzer, IncrementalTechnicalAnalyzer
@@ -26,10 +29,16 @@ from data_cache import DataCache
 class UltraFastSpotRankingEngine:
     """超高性能现货排行榜分析引擎"""
     
-    def __init__(self, max_workers: int = 16, enable_async: bool = True):
+    def __init__(
+        self,
+        max_workers: int = 16,
+        enable_async: bool = True,
+        performance_monitor: Optional["PerformanceMonitor"] = None,
+    ):
         self.max_workers = max_workers
         self.enable_async = enable_async
         self.logger = logging.getLogger(__name__)
+        self.performance_monitor = performance_monitor
         
         # 异步数据收集器
         self.async_collector = None
@@ -63,6 +72,7 @@ class UltraFastSpotRankingEngine:
             'performance': {
                 'api_calls': 0,
                 'cache_hits': 0,
+                'cache_misses': 0,
                 'analysis_time': 0,
                 'avg_analysis_time': 0
             }
@@ -85,6 +95,15 @@ class UltraFastSpotRankingEngine:
         
         # 智能降级策略
         self.circuit_breaker = CircuitBreaker(failure_threshold=10, timeout=60)
+
+    def _record_metric(self, name: str, value: float, unit: str = "", tags: Optional[Dict[str, Any]] = None):
+        """Send metrics to the optional performance monitor."""
+        if not self.performance_monitor:
+            return
+        try:
+            self.performance_monitor.record_metric(name, value, unit, tags or {})
+        except Exception as exc:
+            self.logger.debug(f"性能监控记录失败: {exc}")
         
     async def initialize(self):
         """初始化引擎"""
@@ -441,6 +460,12 @@ class UltraFastSpotRankingEngine:
             klines_time = time.time() - klines_start
             
             self.logger.info(f"⏱️ K线数据获取耗时: {klines_time:.2f}秒，成功获取 {len(klines_data)} 个币种")
+            self._record_metric(
+                'engine.klines_fetch_seconds',
+                klines_time,
+                'seconds',
+                {'symbols': len(klines_data)}
+            )
             
             # 分批分析
             all_results = []
@@ -463,6 +488,12 @@ class UltraFastSpotRankingEngine:
                 )
             
             analysis_time = time.time() - analysis_start
+            self._record_metric(
+                'engine.analysis_seconds',
+                analysis_time,
+                'seconds',
+                {'batches': max(1, len(klines_data) // max(batch_size, 1))}
+            )
             
             # 排序并返回前N个
             all_results.sort(key=lambda x: x.get('score', 0), reverse=True)
@@ -478,6 +509,12 @@ class UltraFastSpotRankingEngine:
             # 更新性能统计
             total_time = time.time() - self.scan_progress['start_time']
             self._update_performance_stats(total_time, len(top_results))
+            self._record_metric(
+                'engine.total_scan_seconds',
+                total_time,
+                'seconds',
+                {'limit': limit, 'results': len(top_results)}
+            )
             
             self.logger.info(
                 f"✅ 排行榜扫描完成！"
@@ -519,6 +556,11 @@ class UltraFastSpotRankingEngine:
         # API效率
         api_calls = self.scan_progress['performance']['api_calls']
         perf['api_efficiency'] = result_count / api_calls if api_calls > 0 else 0
+
+        # 记录关键指标
+        self._record_metric('engine.cache_hit_rate', perf.get('cache_hit_rate', 0), 'percent')
+        self._record_metric('engine.symbols_per_second', perf.get('symbols_per_second', 0), 'ops')
+        self._record_metric('engine.api_efficiency', perf.get('api_efficiency', 0), 'ratio')
     
     def get_performance_stats(self) -> Dict:
         """获取性能统计"""

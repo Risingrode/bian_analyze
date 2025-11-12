@@ -114,7 +114,11 @@ class OptimizedWebInterface:
         """初始化各个组件"""
         try:
             # 初始化排行榜引擎
-            self.ranking_engine = UltraFastSpotRankingEngine(max_workers=16, enable_async=True)
+            self.ranking_engine = UltraFastSpotRankingEngine(
+                max_workers=16,
+                enable_async=True,
+                performance_monitor=self.performance_monitor
+            )
             
             # 注册错误恢复策略
             self.error_handler.register_recovery_strategy(

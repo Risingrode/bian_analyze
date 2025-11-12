@@ -1,0 +1,279 @@
+groups:
+  - name: defi_microservices_alerts
+    rules:
+      # 服务健康告警
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务 {{ $labels.job }} 不可用"
+          description: "服务 {{ $labels.job }} 已经停止响应超过1分钟"
+
+      - alert: ServiceHighErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "服务 {{ $labels.job }} 错误率过高"
+          description: "服务 {{ $labels.job }} 的5xx错误率超过10%"
+
+      # 响应时间告警
+      - alert: ServiceHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "服务 {{ $labels.job }} 响应时间过长"
+          description: "服务 {{ $labels.job }} 的95%响应时间超过2秒"
+
+      - alert: ServiceCriticalResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 5
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务 {{ $labels.job }} 响应时间严重超时"
+          description: "服务 {{ $labels.job }} 的95%响应时间超过5秒"
+
+      # CPU使用率告警
+      - alert: HighCPUUsage
+        expr: 100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "实例 {{ $labels.instance }} CPU使用率过高"
+          description: "实例 {{ $labels.instance }} 的CPU使用率超过80%"
+
+      - alert: CriticalCPUUsage
+        expr: 100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "实例 {{ $labels.instance }} CPU使用率严重过高"
+          description: "实例 {{ $labels.instance }} 的CPU使用率超过95%"
+
+      # 内存使用率告警
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "实例 {{ $labels.instance }} 内存使用率过高"
+          description: "实例 {{ $labels.instance }} 的内存使用率超过80%"
+
+      - alert: CriticalMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "实例 {{ $labels.instance }} 内存使用率严重过高"
+          description: "实例 {{ $labels.instance }} 的内存使用率超过95%"
+
+      # 磁盘使用率告警
+      - alert: HighDiskUsage
+        expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "实例 {{ $labels.instance }} 磁盘使用率过高"
+          description: "实例 {{ $labels.instance }} 的磁盘使用率超过80%"
+
+      - alert: CriticalDiskUsage
+        expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "实例 {{ $labels.instance }} 磁盘使用率严重过高"
+          description: "实例 {{ $labels.instance }} 的磁盘使用率超过90%"
+
+      # Redis告警
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis服务不可用"
+          description: "Redis服务已经停止响应超过1分钟"
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis内存使用率过高"
+          description: "Redis内存使用率超过90%"
+
+      - alert: RedisHighConnections
+        expr: redis_connected_clients > 9000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis连接数过高"
+          description: "Redis连接数超过9000"
+
+      # PostgreSQL告警
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL服务不可用"
+          description: "PostgreSQL服务已经停止响应超过1分钟"
+
+      - alert: PostgreSQLHighConnections
+        expr: pg_stat_activity_count > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL连接数过高"
+          description: "PostgreSQL连接数超过80"
+
+      # InfluxDB告警
+      - alert: InfluxDBDown
+        expr: influxdb_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "InfluxDB服务不可用"
+          description: "InfluxDB服务已经停止响应超过1分钟"
+
+      # 区块链数据服务特定告警
+      - alert: BlockchainDataServiceHighErrorRate
+        expr: rate(blockchain_api_errors_total[5m]) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "区块链数据服务错误率过高"
+          description: "区块链数据服务的API错误率超过5%"
+
+      - alert: BlockchainDataServiceQueueBacklog
+        expr: blockchain_queue_size > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "区块链数据服务队列积压"
+          description: "区块链数据服务处理队列积压超过1000个任务"
+
+      # AI咨询服务特定告警
+      - alert: AIAdvisoryServiceModelLoadingError
+        expr: rate(ai_model_loading_errors_total[5m]) > 0.01
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI咨询服务模型加载错误"
+          description: "AI咨询服务模型加载错误率超过1%"
+
+      - alert: AIAdvisoryServiceHighPredictionLatency
+        expr: ai_prediction_duration_seconds > 5
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI咨询服务预测延迟过高"
+          description: "AI咨询服务预测延迟超过5秒"
+
+      # DeFi分析服务特定告警
+      - alert: DeFiAnalyticsServiceAPYDataStale
+        expr: time() - defi_last_apy_update_timestamp > 1800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DeFi APY数据过期"
+          description: "DeFi APY数据超过30分钟未更新"
+
+      - alert: DeFiAnalyticsServiceTVLDrop
+        expr: defi_tvl_change_24h < -0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DeFi TVL大幅下降"
+          description: "DeFi总锁仓价值24小时下降超过50%"
+
+      # 社交情绪服务特定告警
+      - alert: SocialSentimentServiceLowDataVolume
+        expr: rate(social_content_processed_total[1h]) < 10
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "社交情绪服务数据处理量过低"
+          description: "社交情绪服务每小时处理的内容少于10条"
+
+      - alert: SocialSentimentServiceHighBotActivity
+        expr: rate(social_bot_detected_total[1h]) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "检测到高机器人活动"
+          description: "社交情绪服务检测到机器人活动超过100个/小时"
+
+      # 编排服务特定告警
+      - alert: OrchestrationServiceWorkflowFailureRate
+        expr: rate(orchestration_workflow_failures_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "编排服务工作流失败率过高"
+          description: "编排服务的工作流失败率超过10%"
+
+      - alert: OrchestrationServiceServiceDiscoveryFailure
+        expr: rate(orchestration_service_discovery_errors_total[5m]) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "编排服务发现失败率过高"
+          description: "编排服务的服务发现失败率超过5%"
+
+      # 网络连接告警
+      - alert: HighNetworkLatency
+        expr: avg by (instance) (irate(node_network_receive_bytes_total[5m])) > 100000000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网络延迟过高"
+          description: "实例 {{ $labels.instance }} 的网络延迟过高"
+
+      # 文件描述符告警
+      - alert: HighFileDescriptorUsage
+        expr: node_filefd_allocated / node_filefd_maximum > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "文件描述符使用率过高"
+          description: "实例 {{ $labels.instance }} 的文件描述符使用率超过80%"
+
+      # 进程数告警
+      - alert: HighProcessCount
+        expr: node_processes_running > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "运行进程数过多"
+          description: "实例 {{ $labels.instance }} 的运行进程数超过1000"

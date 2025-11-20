@@ -163,29 +163,23 @@ class AsyncBinanceDataCollector:
     
     async def get_klines_batch(self, symbols: List[str], interval: str, 
                               limit: int = 500) -> Dict[str, pd.DataFrame]:
-        """批量获取K线数据"""
-        # 分批处理，避免一次性请求过多
-        batch_size = 100
+        """批量获取K线数据 - 优化版本"""
+        # 创建所有任务（不分批，让semaphore控制并发）
+        tasks = {
+            symbol: asyncio.create_task(self._get_klines_single(symbol, interval, limit))
+            for symbol in symbols
+        }
+        
+        # 使用gather并发执行，return_exceptions=True避免单个失败影响整体
+        task_results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        
+        # 构建结果字典
         results = {}
-        
-        # 创建所有任务
-        tasks = []
-        for i in range(0, len(symbols), batch_size):
-            batch_symbols = symbols[i:i + batch_size]
-            for symbol in batch_symbols:
-                task = asyncio.create_task(
-                    self._get_klines_single(symbol, interval, limit)
-                )
-                tasks.append((symbol, task))
-        
-        # 等待所有任务完成
-        for symbol, task in tasks:
-            try:
-                df = await task
-                if df is not None:
-                    results[symbol] = df
-            except Exception as e:
-                self.logger.error(f"获取 {symbol} K线数据失败: {e}")
+        for symbol, result in zip(tasks.keys(), task_results):
+            if isinstance(result, Exception):
+                self.logger.error(f"获取 {symbol} K线数据失败: {result}")
+            elif result is not None:
+                results[symbol] = result
         
         return results
     

@@ -244,7 +244,7 @@ class MemoryOptimizer:
         }
     
     def optimize_dataframe(self, df: pd.DataFrame, optimize_for: str = 'memory') -> pd.DataFrame:
-        """优化DataFrame内存使用"""
+        """优化DataFrame内存使用 - 向量化版本"""
         if df.empty:
             return df
         
@@ -253,39 +253,31 @@ class MemoryOptimizer:
         # 创建副本以避免修改原数据
         optimized_df = df.copy()
         
-        # 优化数值列
-        for col in optimized_df.select_dtypes(include=[np.number]).columns:
-            col_type = optimized_df[col].dtype
-            
-            if 'int' in str(col_type):
-                # 优化整数类型
-                c_min = optimized_df[col].min()
-                c_max = optimized_df[col].max()
+        # 批量优化整数列
+        int_cols = optimized_df.select_dtypes(include=['int']).columns
+        if len(int_cols) > 0:
+            for col in int_cols:
+                c_min, c_max = optimized_df[col].min(), optimized_df[col].max()
                 
-                if c_min > np.iinfo(np.int8).min and c_max < np.iinfo(np.int8).max:
+                # 使用numpy的类型范围检查
+                if c_min >= -128 and c_max <= 127:
                     optimized_df[col] = optimized_df[col].astype(np.int8)
-                elif c_min > np.iinfo(np.int16).min and c_max < np.iinfo(np.int16).max:
+                elif c_min >= -32768 and c_max <= 32767:
                     optimized_df[col] = optimized_df[col].astype(np.int16)
-                elif c_min > np.iinfo(np.int32).min and c_max < np.iinfo(np.int32).max:
+                elif c_min >= -2147483648 and c_max <= 2147483647:
                     optimized_df[col] = optimized_df[col].astype(np.int32)
-                else:
-                    optimized_df[col] = optimized_df[col].astype(np.int64)
-            
-            elif 'float' in str(col_type):
-                # 优化浮点类型
-                optimized_df[col] = optimized_df[col].astype(np.float32)
         
-        # 优化对象类型（字符串）
-        for col in optimized_df.select_dtypes(include=['object']).columns:
-            num_unique_values = len(optimized_df[col].unique())
-            num_total_values = len(optimized_df[col])
-            
-            if num_unique_values / num_total_values < 0.5:  # 低基数列
+        # 批量优化浮点列 - 直接转换为float32
+        float_cols = optimized_df.select_dtypes(include=['float']).columns
+        if len(float_cols) > 0:
+            optimized_df[float_cols] = optimized_df[float_cols].astype(np.float32)
+        
+        # 批量优化对象列
+        obj_cols = optimized_df.select_dtypes(include=['object']).columns
+        for col in obj_cols:
+            # 使用nunique()更高效
+            if optimized_df[col].nunique() / len(optimized_df) < 0.5:
                 optimized_df[col] = optimized_df[col].astype('category')
-        
-        # 优化日期时间类型
-        for col in optimized_df.select_dtypes(include=['datetime64']).columns:
-            optimized_df[col] = pd.to_datetime(optimized_df[col]).astype('datetime64[ns]')
         
         optimized_memory = optimized_df.memory_usage(deep=True).sum() / (1024 * 1024)
         memory_reduction = original_memory - optimized_memory

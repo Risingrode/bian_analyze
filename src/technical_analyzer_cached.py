@@ -83,9 +83,21 @@ class CachedTechnicalAnalyzer:
     
     def _get_cache_key(self, symbol: str, interval: str, indicator: str, 
                       params: Dict = None) -> str:
-        """生成缓存键"""
-        param_str = json.dumps(params, sort_keys=True) if params else ""
+        """生成缓存键 - 优化版本"""
+        if params:
+            # 使用frozenset避免重复排序，对于简单参数直接字符串化
+            if len(params) <= 3:
+                param_str = '_'.join(f"{k}={v}" for k, v in sorted(params.items()))
+            else:
+                param_str = json.dumps(params, sort_keys=True)
+        else:
+            param_str = ""
+        
+        # 对于短键直接返回，避免MD5开销
         key_string = f"{symbol}:{interval}:{indicator}:{param_str}"
+        if len(key_string) < 100:
+            return key_string
+        
         return hashlib.md5(key_string.encode()).hexdigest()
     
     def _cache_indicator_result(self, func):

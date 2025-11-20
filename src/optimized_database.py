@@ -372,26 +372,25 @@ class OptimizedDatabaseManager:
             raise
     
     def batch_insert_klines(self, klines_data: List[Dict]) -> int:
-        """批量插入K线数据"""
+        """批量插入K线数据 - 优化版本使用executemany"""
         if not klines_data:
             return 0
         
-        queries = []
+        query = """
+            INSERT OR REPLACE INTO klines 
+            (market, symbol, interval, open_time, close_time, open, high, low, close, 
+             volume, quote_volume, trades, taker_buy_base, taker_buy_quote, is_closed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
         
-        for kline in klines_data:
-            query = """
-                INSERT OR REPLACE INTO klines 
-                (market, symbol, interval, open_time, close_time, open, high, low, close, 
-                 volume, quote_volume, trades, taker_buy_base, taker_buy_quote, is_closed)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """
-            
-            params = (
+        # 预处理所有参数
+        params_list = [
+            (
                 kline.get('market', 'binance'),
                 kline['symbol'],
                 kline['interval'],
-                kline['ts'],  # open_time
-                kline.get('close_time', kline['ts'] + 60000),  # 默认1分钟
+                kline['ts'],
+                kline.get('close_time', kline['ts'] + 60000),
                 float(kline['open']),
                 float(kline['high']),
                 float(kline['low']),
@@ -403,10 +402,31 @@ class OptimizedDatabaseManager:
                 float(kline.get('taker_buy_quote', 0)),
                 bool(kline.get('is_closed', True))
             )
-            
-            queries.append((query, params))
+            for kline in klines_data
+        ]
         
-        return self.execute_batch(queries)
+        # 使用executemany一次性插入
+        start_time = time.time()
+        try:
+            with self.get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("BEGIN TRANSACTION")
+                try:
+                    cursor.executemany(query, params_list)
+                    affected_rows = cursor.rowcount
+                    cursor.execute("COMMIT")
+                    
+                    self.stats['total_transactions'] += 1
+                    self.stats['transaction_time'] += time.time() - start_time
+                    
+                    return affected_rows
+                except Exception as e:
+                    cursor.execute("ROLLBACK")
+                    raise e
+        except Exception as e:
+            self.stats['errors'] += 1
+            self.logger.error(f"批量插入K线数据失败: {e}")
+            raise
     
     def batch_insert_analysis(self, analysis_data: List[Dict]) -> int:
         """批量插入技术分析结果"""

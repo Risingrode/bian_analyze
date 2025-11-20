@@ -265,25 +265,31 @@ class UltraFastSpotRankingEngine:
         return age < self._cache_ttl
     
     async def analyze_symbol_batch(self, symbols_batch: List[str], klines_data: Dict[str, pd.DataFrame]) -> List[Dict]:
-        """批量分析币种"""
-        analysis_tasks = []
+        """批量分析币种 - 优化版本"""
+        # 一次性创建所有任务
+        analysis_tasks = [
+            self._analyze_symbol_async(symbol, klines_data[symbol])
+            for symbol in symbols_batch
+            if symbol in klines_data and klines_data[symbol] is not None
+        ]
         
-        for symbol in symbols_batch:
-            if symbol in klines_data and klines_data[symbol] is not None:
-                task = asyncio.create_task(self._analyze_symbol_async(symbol, klines_data[symbol]))
-                analysis_tasks.append((symbol, task))
+        # 使用 gather 并发执行所有任务，return_exceptions=True 避免单个失败影响整体
+        results = await asyncio.gather(*analysis_tasks, return_exceptions=True)
         
-        results = []
-        for symbol, task in analysis_tasks:
-            try:
-                analysis_result = await task
-                if analysis_result:
-                    results.append(analysis_result)
-            except Exception as e:
-                self.logger.error(f"分析 {symbol} 失败: {e}")
-                self.update_progress(failed=self.scan_progress['failed'] + 1)
+        # 过滤异常和None结果
+        valid_results = []
+        failed_count = 0
+        for i, result in enumerate(results):
+            if isinstance(result, Exception):
+                self.logger.error(f"分析失败: {result}")
+                failed_count += 1
+            elif result is not None:
+                valid_results.append(result)
         
-        return results
+        if failed_count > 0:
+            self.update_progress(failed=self.scan_progress['failed'] + failed_count)
+        
+        return valid_results
     
     async def _analyze_symbol_async(self, symbol: str, klines_df: pd.DataFrame) -> Optional[Dict]:
         """异步分析单个币种"""

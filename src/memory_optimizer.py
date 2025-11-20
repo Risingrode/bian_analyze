@@ -84,13 +84,14 @@ class MemoryOptimizer:
         
         # 内存使用监控
         self.process = _get_process_handle()
-        self.initial_memory = self.get_memory_usage()
         self.memory_stats = {
-            'peak_memory': self.initial_memory,
+            'peak_memory': 0.0, # 初始设置为0.0，在获取首次内存使用后再更新
             'gc_collections': 0,
             'cache_evictions': 0,
             'object_releases': 0
         }
+        self.initial_memory = self.get_memory_usage()['rss_mb'] # 现在可以安全地调用
+        self.memory_stats['peak_memory'] = self.initial_memory # 首次峰值设置为初始内存
         
         # 智能缓存管理
         self.smart_cache = SmartCache(max_size_mb=max_memory_mb // 4)
@@ -983,4 +984,5 @@ async def test_memory_optimizer():
 
 if __name__ == "__main__":
     # 运行测试
+    import asyncio
     asyncio.run(test_memory_optimizer())

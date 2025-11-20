@@ -12,8 +12,8 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from pattern_analyzer import PatternAnalyzer
-from technical_analyzer import TechnicalAnalyzer
+from .pattern_analyzer import PatternAnalyzer
+from .technical_analyzer import TechnicalAnalyzer
 
 
 def smooth_and_normalize(series: pd.Series,
@@ -53,7 +53,7 @@ class MultiTimeframeFeatureSynthesizer:
 
         for tf, df in data_by_tf.items():
             feats: Dict[str, float] = {}
-            if df is None or df.empty:
+            if df is None or not isinstance(df, pd.DataFrame) or df.empty:
                 per_tf[tf] = feats
                 continue
 
@@ -284,6 +284,8 @@ class AdvancedScoringEngine:
                        klines_4h: pd.DataFrame,
                        klines_1d: pd.DataFrame) -> float:
         """动量评分 (0-100)"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 0.0
         score = 0.0
         
         try:
@@ -330,6 +332,8 @@ class AdvancedScoringEngine:
     
     def _score_volume(self, klines_1d: pd.DataFrame, ticker_24h: Dict) -> float:
         """成交量评分 (0-100)"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 0.0
         score = 0.0
         
         try:
@@ -374,6 +378,8 @@ class AdvancedScoringEngine:
     def _score_trend_strength(self, tech_1h: Dict, tech_4h: Dict, 
                              tech_1d: Dict, klines_1d: pd.DataFrame) -> float:
         """趋势强度评分 (0-100)"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 0.0
         score = 0.0
         
         try:
@@ -417,6 +423,8 @@ class AdvancedScoringEngine:
     
     def _score_volatility(self, klines_1d: pd.DataFrame, tech_1d: Dict) -> float:
         """波动性评分 (0-100) - 低波动得高分"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 0.0
         score = 100.0  # 从满分开始扣分
         
         try:
@@ -515,6 +523,8 @@ class AdvancedScoringEngine:
     
     def _score_candlestick_patterns(self, klines_1d: pd.DataFrame) -> float:
         """K线形态评分 (0-100)"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 50.0  # 返回中性分数
         score = 50.0  # 基础分
         
         try:
@@ -583,6 +593,8 @@ class AdvancedScoringEngine:
                              tech_1h: Dict, tech_1d: Dict, 
                              ticker_24h: Dict) -> float:
         """风险评分 (0-100) - 分数越高风险越大"""
+        if klines_1d is None or klines_1d.empty:  # 添加空值检查
+            return 50.0 # 返回中性风险
         risk = 0.0
         
         try:

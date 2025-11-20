@@ -1,0 +1,201 @@
+{
+  "async_data_collection": {
+    "symbols_requested": 50,
+    "symbols_received": 50,
+    "elapsed_seconds": 0.5720171928405762,
+    "symbols_per_second": 87.40996009526454,
+    "avg_time_per_symbol_ms": 11.440343856811523
+  },
+  "technical_analysis": {
+    "iterations": 50,
+    "cached_elapsed_seconds": 13.108279466629028,
+    "cached_avg_ms": 262.16558933258057,
+    "incremental_elapsed_seconds": 0.30871057510375977,
+    "speedup_factor": 42.461387862152904,
+    "cache_stats": {
+      "cache_size": 0,
+      "cache_hits": 0,
+      "cache_misses": 0,
+      "hit_rate": 0,
+      "computation_time": 0,
+      "total_calculations": 0,
+      "avg_computation_time": 0.0
+    }
+  },
+  "database_operations": {
+    "records_inserted": 5000,
+    "insert_elapsed_seconds": 0.5163125991821289,
+    "insert_rate_per_second": 9684.055759863906,
+    "query_count": 100,
+    "query_elapsed_seconds": 0.33722710609436035,
+    "avg_query_ms": 3.3722710609436035,
+    "db_stats": {
+      "tables": {
+        "klines": {
+          "record_count": 95000,
+          "schema": "CREATE TABLE klines (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                market TEXT NOT NULL,\n                symbol TEXT NOT NULL,\n                interval TEXT NOT NULL,\n                open_time INTEGER NOT NULL,\n                close_time INTEGER NOT NULL,\n                open REAL NOT NULL,\n                high REAL NOT NULL,\n                low REAL NOT NULL,\n                close REAL NOT NULL,\n                volume REAL NOT NULL,\n                quote_volume REAL,\n                trades INTEGER,\n                taker_buy_base REAL,\n                taker_buy_quote REAL,\n                is_closed BOOLEAN DEFAULT 1,\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(market, symbol, interval, open_time)\n            )"
+        },
+        "technical_analysis": {
+          "record_count": 0,
+          "schema": "CREATE TABLE technical_analysis (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                symbol TEXT NOT NULL,\n                interval TEXT NOT NULL,\n                analysis_type TEXT NOT NULL,\n                indicator_name TEXT NOT NULL,\n                indicator_value REAL,\n                indicator_data TEXT,  -- JSON\u683c\u5f0f\u5b58\u50a8\u590d\u6742\u6570\u636e\n                timestamp INTEGER NOT NULL,\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(symbol, interval, analysis_type, indicator_name, timestamp)\n            )"
+        },
+        "scoring_results": {
+          "record_count": 0,
+          "schema": "CREATE TABLE scoring_results (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                symbol TEXT NOT NULL,\n                total_score REAL NOT NULL,\n                technical_score REAL,\n                momentum_score REAL,\n                volume_score REAL,\n                trend_score REAL,\n                volatility_score REAL,\n                pattern_score REAL,\n                multi_timeframe_bonus REAL,\n                analysis_data TEXT,  -- JSON\u683c\u5f0f\u5b58\u50a8\u8be6\u7ec6\u5206\u6790\n                timestamp INTEGER NOT NULL,\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(symbol, timestamp)\n            )"
+        },
+        "trading_signals": {
+          "record_count": 0,
+          "schema": "CREATE TABLE trading_signals (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                symbol TEXT NOT NULL,\n                signal_type TEXT NOT NULL,\n                signal_strength REAL,\n                signal_data TEXT,  -- JSON\u683c\u5f0f\n                confidence REAL,\n                timestamp INTEGER NOT NULL,\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(symbol, signal_type, timestamp)\n            )"
+        },
+        "system_status": {
+          "record_count": 0,
+          "schema": "CREATE TABLE system_status (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                component TEXT NOT NULL,\n                status TEXT NOT NULL,\n                metrics TEXT,  -- JSON\u683c\u5f0f\n                timestamp INTEGER NOT NULL,\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(component, timestamp)\n            )"
+        },
+        "klines_archive": {
+          "record_count": 0,
+          "schema": "CREATE TABLE klines_archive (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                market TEXT NOT NULL,\n                symbol TEXT NOT NULL,\n                interval TEXT NOT NULL,\n                open_time INTEGER NOT NULL,\n                data TEXT NOT NULL,  -- \u538b\u7f29\u7684JSON\u6570\u636e\n                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n                UNIQUE(market, symbol, interval, open_time)\n            )"
+        }
+      },
+      "file_size_bytes": 21688320,
+      "file_size_mb": 20.68,
+      "performance_stats": {
+        "total_queries": 107,
+        "total_transactions": 1,
+        "query_time": 0.060900211334228516,
+        "transaction_time": 0.5110387802124023,
+        "pool_hits": 108,
+        "pool_misses": 0,
+        "batch_operations": 0,
+        "errors": 0
+      },
+      "connection_pool_size": 20,
+      "cache_hit_rate": 100.0
+    }
+  },
+  "memory_optimization": {
+    "original_memory_mb": 2.67041015625,
+    "optimized_memory_mb": 1.33526611328125,
+    "memory_reduction_percent": 49.997714390199306,
+    "optimization_time_seconds": 0.0050678253173828125,
+    "memory_stats": {
+      "current_usage": {
+        "rss_mb": 189.44921875,
+        "vms_mb": 189.44921875,
+        "percent": 1.1881348690721871,
+        "available_mb": 13421.3984375,
+        "total_mb": 15945.09375
+      },
+      "peak_memory_mb": 189.44921875,
+      "gc_collections": 0,
+      "cache_stats": {
+        "size_mb": 0,
+        "max_size_mb": 256,
+        "item_count": 0,
+        "hit_rate": 0.0,
+        "hits": 0,
+        "misses": 0,
+        "evictions": 0,
+        "total_size_freed": 0
+      },
+      "dataframe_cache_stats": {
+        "size_mb": 0,
+        "max_size_mb": 512,
+        "item_count": 0,
+        "hit_rate": 0,
+        "hits": 0,
+        "misses": 0,
+        "evictions": 0,
+        "optimizations": 0
+      },
+      "object_pools": {},
+      "monitoring_active": false
+    }
+  },
+  "full_ranking_scan": {
+    "limit": 20,
+    "results_count": 0,
+    "elapsed_seconds": 40.073909759521484,
+    "symbols_per_second": 0.0,
+    "performance_stats": {
+      "total_scans": 1,
+      "total_analysis_time": 40.07363986968994,
+      "avg_scan_time": 40.07363986968994,
+      "cache_hit_rate": 0.0,
+      "api_efficiency": 0.0,
+      "symbols_per_second": 0.0,
+      "current_scan": {
+        "cache_hit_rate": 0.0,
+        "api_calls": 40,
+        "avg_analysis_time": 0,
+        "cache_hits": 0,
+        "cache_misses": 40
+      },
+      "technical_analyzer": {
+        "cache_size": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_rate": 0,
+        "computation_time": 0,
+        "total_calculations": 0,
+        "avg_computation_time": 0.0
+      },
+      "data_collector": {
+        "total_api_calls": 121,
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 122,
+        "average_latency_ms": 1387.94,
+        "error_count": 0,
+        "error_rate": 0.0
+      }
+    },
+    "system_status": {
+      "engine_status": "completed",
+      "progress_percentage": 0,
+      "eta_seconds": 0,
+      "performance_stats": {
+        "total_scans": 1,
+        "total_analysis_time": 40.07363986968994,
+        "avg_scan_time": 40.07363986968994,
+        "cache_hit_rate": 0.0,
+        "api_efficiency": 0.0,
+        "symbols_per_second": 0.0,
+        "current_scan": {
+          "cache_hit_rate": 0.0,
+          "api_calls": 40,
+          "avg_analysis_time": 0,
+          "cache_hits": 0,
+          "cache_misses": 40
+        },
+        "technical_analyzer": {
+          "cache_size": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "hit_rate": 0,
+          "computation_time": 0,
+          "total_calculations": 0,
+          "avg_computation_time": 0.0
+        },
+        "data_collector": {
+          "total_api_calls": 121,
+          "cache_hit_rate": 0.0,
+          "cache_hits": 0,
+          "cache_misses": 122,
+          "average_latency_ms": 1387.94,
+          "error_count": 0,
+          "error_rate": 0.0
+        }
+      },
+      "cache_stats": {
+        "kline_cache_size": 120,
+        "analysis_cache_size": 0,
+        "data_cache_stats": "connected"
+      },
+      "resource_usage": {
+        "thread_pool_workers": 16,
+        "async_enabled": true,
+        "semaphore_limit": 16
+      }
+    }
+  }
+}

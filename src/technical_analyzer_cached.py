@@ -21,7 +21,7 @@ except ImportError:
     TA_AVAILABLE = False
     print("⚠️ ta库未安装，部分指标将无法使用")
 
-from data_cache import DataCache
+from .data_cache import DataCache
 
 
 class CachedTechnicalAnalyzer:
@@ -169,19 +169,15 @@ class CachedTechnicalAnalyzer:
     def _calculate_hma(self, symbol: str, interval: str, df: pd.DataFrame, 
                       period: int = 20) -> pd.Series:
         """赫尔移动平均线"""
-        if TA_AVAILABLE:
-            return ta.trend.hma(df['close'], window=period)
-        else:
-            # 简化实现
-            half_length = int(period / 2)
-            sqrt_length = int(np.sqrt(period))
-            
-            wma_half = self._calculate_wma(symbol, interval, df, half_length)
-            wma_full = self._calculate_wma(symbol, interval, df, period)
-            
-            raw_hma = 2 * wma_half - wma_full
-            return self._calculate_wma(symbol, interval, 
-                                     pd.DataFrame({'close': raw_hma}), sqrt_length)
+        half_length = int(period / 2)
+        sqrt_length = int(np.sqrt(period))
+        
+        wma_half = self._calculate_wma(symbol, interval, df, half_length)
+        wma_full = self._calculate_wma(symbol, interval, df, period)
+        
+        raw_hma = 2 * wma_half - wma_full
+        return self._calculate_wma(symbol, interval, 
+                                 pd.DataFrame({'close': raw_hma}), sqrt_length)
     
     def _calculate_dema(self, symbol: str, interval: str, df: pd.DataFrame, 
                        period: int = 20) -> pd.Series:
@@ -404,8 +400,8 @@ class CachedTechnicalAnalyzer:
                         period: int = 14) -> pd.DataFrame:
         """阿隆指标"""
         if TA_AVAILABLE:
-            aroon_up = ta.trend.aroon_up(df['high'], window=period)
-            aroon_down = ta.trend.aroon_down(df['low'], window=period)
+            aroon_up = ta.trend.aroon_up(df['high'], df['low'], window=period)
+            aroon_down = ta.trend.aroon_down(df['high'], df['low'], window=period)
         else:
             high_rolling = df['high'].rolling(window=period + 1)
             low_rolling = df['low'].rolling(window=period + 1)
@@ -455,24 +451,18 @@ class CachedTechnicalAnalyzer:
             results[category] = {}
             
             for indicator_name, params in indicators.items():
-                if isinstance(params, dict):
-                    # 复杂的指标参数
-                    func_name = f"_calculate_{indicator_name}"
-                    if hasattr(self, func_name):
-                        func = getattr(self, func_name)
+                # 获取指标函数
+                func = self.indicator_functions.get(indicator_name)
+                if func:
+                    if isinstance(params, dict):
                         result = func(symbol, interval, df, **params)
-                        results[category][indicator_name] = result
-                    else:
-                        self.logger.warning(f"未知的指标: {indicator_name}")
-                else:
-                    # 简单的指标（如SMA的period）
-                    func_name = f"_calculate_{indicator_name}"
-                    if hasattr(self, func_name):
-                        func = getattr(self, func_name)
+                    elif params is not None:
                         result = func(symbol, interval, df, params)
-                        results[category][indicator_name] = result
                     else:
-                        self.logger.warning(f"未知的指标: {indicator_name}")
+                        result = func(symbol, interval, df) # 对于没有额外参数的指标
+                    results[category][indicator_name] = result
+                else:
+                    self.logger.warning(f"未知的指标或未配置参数: {indicator_name}")
         
         return results
     

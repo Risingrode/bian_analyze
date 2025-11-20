@@ -5,7 +5,7 @@ K线形态分析模块 - 封装形态识别和分析逻辑
 import pandas as pd
 from typing import Dict, List, Optional
 import logging
-from candlestick_patterns import CandlestickPatternRecognizer
+from .candlestick_patterns import CandlestickPatternRecognizer
 
 
 class PatternAnalyzer:

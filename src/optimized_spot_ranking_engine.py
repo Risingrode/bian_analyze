@@ -18,12 +18,13 @@ import hashlib
 if TYPE_CHECKING:
     from performance_monitor import PerformanceMonitor
 
-from binance_client_async import AsyncBinanceDataCollector
-from technical_analyzer_cached import CachedTechnicalAnalyzer, IncrementalTechnicalAnalyzer
-from advanced_scoring import AdvancedScoringEngine
-from error_handler import retry_on_failure, safe_execute, error_handler
-from data_validator import data_validator
-from data_cache import DataCache
+from .binance_client_async import AsyncBinanceDataCollector
+from .technical_analyzer_cached import CachedTechnicalAnalyzer, IncrementalTechnicalAnalyzer
+from .advanced_scoring import AdvancedScoringEngine
+from .error_handler import retry_on_failure, safe_execute, error_handler
+from .data_validator import data_validator
+from .data_cache import DataCache
+from .alert_system import AlertSystem # 导入报警系统
 
 
 class UltraFastSpotRankingEngine:
@@ -96,6 +97,14 @@ class UltraFastSpotRankingEngine:
         # 智能降级策略
         self.circuit_breaker = CircuitBreaker(failure_threshold=10, timeout=60)
 
+        # 报警系统
+        self.alert_configs = {
+            "BTCUSDT": 0.6,  # BTC 5分钟上涨0.6%报警
+            "ETHUSDT": 1.0,  # ETH 5分钟上涨1.0%报警
+            "BNBUSDT": 0.8,  # BNB 5分钟上涨0.8%报警
+        }
+        self.alert_system = AlertSystem(self.alert_configs)
+
     def _record_metric(self, name: str, value: float, unit: str = "", tags: Optional[Dict[str, Any]] = None):
         """Send metrics to the optional performance monitor."""
         if not self.performance_monitor:
@@ -157,7 +166,7 @@ class UltraFastSpotRankingEngine:
         cache_key = "usdt_symbols"
         
         if use_cache:
-            cached_symbols = self.data_cache.get(cache_key)
+            cached_symbols = self.data_cache.get("symbols", cache_key)
             if cached_symbols:
                 self.logger.debug(f"交易对缓存命中，返回 {len(cached_symbols)} 个币种")
                 return cached_symbols
@@ -171,7 +180,7 @@ class UltraFastSpotRankingEngine:
                 )
             
             # 缓存结果
-            self.data_cache.set(cache_key, symbols, ttl=3600)  # 1小时缓存
+            self.data_cache.set("symbols", cache_key, symbols, ttl=3600)  # 1小时缓存
             self.logger.info(f"✓ 获取到 {len(symbols)} 个USDT交易对")
             return symbols
             
@@ -321,6 +330,10 @@ class UltraFastSpotRankingEngine:
                     if tf_df is None:
                         continue
                 
+                # 检查并触发报警
+                if tf == '1h': # 只在最小时间框架 (5分钟) 上检查报警
+                    self.alert_system.check_and_trigger_alerts(symbol, tf_df)
+                
                 # 技术分析
                 technical_data = self.technical_analyzer.analyze_technical_indicators(
                     symbol, tf, tf_df
@@ -332,13 +345,26 @@ class UltraFastSpotRankingEngine:
                 )
                 
                 multi_timeframe_analysis[tf] = {
+                    'df': tf_df, # 存储原始DataFrame
                     'technical': technical_data,
                     'latest': latest_indicators
                 }
             
             # 高级评分
-            score_result = self.advanced_scorer.calculate_advanced_score(
-                symbol, multi_timeframe_analysis
+            klines_1h_df = multi_timeframe_analysis.get('1h', {'df': pd.DataFrame()}).get('df')
+            klines_4h_df = multi_timeframe_analysis.get('4h', {'df': pd.DataFrame()}).get('df')
+            klines_1d_df = multi_timeframe_analysis.get('1d', {'df': pd.DataFrame()}).get('df')
+            
+            tech_1h = multi_timeframe_analysis.get('1h', {}).get('technical', {})
+            tech_4h = multi_timeframe_analysis.get('4h', {}).get('technical', {})
+            tech_1d = multi_timeframe_analysis.get('1d', {}).get('technical', {})
+            
+            # ticker_24h 数据在此上下文不可用，使用空字典作为占位符
+            ticker_24h = {}
+            
+            score_result = self.advanced_scorer.calculate_comprehensive_score(
+                symbol, klines_1h_df, klines_4h_df, klines_1d_df, 
+                tech_1h, tech_4h, tech_1d, ticker_24h
             )
             
             # 生成交易信号

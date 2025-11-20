@@ -21,7 +21,7 @@ import logging
 import sqlite3
 import threading
 from datetime import datetime
-from typing import List, Dict, Set
+from typing import List, Dict, Set, Tuple
 from collections import deque
 from queue import Queue, Empty
 
@@ -63,6 +63,8 @@ class Config:
     QUOTE_ASSET = "USDT"  # 只采集USDT交易对
     KLINE_INTERVAL = "1m"  # 1分钟K线
     
+    LEVERAGED_TOKEN_SUFFIXES = ['UP', 'DOWN', 'BULL', 'BEAR'] # 杠杆代币后缀，用于排除
+
     # 性能参数
     BATCH_SIZE = 50  # 批量写入大小
     BATCH_TIMEOUT = 2  # 批量写入超时（秒）
@@ -75,6 +77,19 @@ class Config:
     # 日志
     LOG_LEVEL = logging.INFO
     LOG_FILE = "logs/kline_collector.log"
+
+    SQLITE_PRAGMAS = { # SQLite PRAGMA 配置
+        "journal_mode": "WAL",
+        "synchronous": "NORMAL",
+        "temp_store": "MEMORY",
+        "cache_size": "-200000" # ~200MB cache
+    }
+
+    ALERT_RULES = [ # 报警规则配置
+        {'symbol': 'btcusdt', 'interval': '5m', 'percentage_change': 0.6}, # BTC 5分钟涨幅0.6%报警
+        {'symbol': 'ethusdt', 'interval': '5m', 'percentage_change': 1.0}, # ETH 5分钟涨幅1.0%报警
+        {'symbol': 'bnbusdt', 'interval': '5m', 'percentage_change': 1.5}  # BNB 5分钟涨幅1.5%报警
+    ]
 
 
 # ============================================================
@@ -89,7 +104,13 @@ class KlineCollector:
         self.setup_logging()
         
         # 初始化数据库
-        self.db = MarketDB(self.config.DB_PATH)
+        try:
+            self.db = MarketDB(self.config.DB_PATH, self.config)
+            self.logger.info(f"✓ SQLite数据库连接成功: {self.config.DB_PATH}")
+        except Exception as e:
+            self.logger.critical(f"❌ SQLite数据库初始化失败，程序将退出: {e}")
+            sys.exit(1) # 严重错误，直接退出
+
         self.redis = self.init_redis()
         
         # 初始化币安客户端
@@ -113,6 +134,9 @@ class KlineCollector:
         # 运行状态
         self.running = False
         self.symbols: List[str] = []
+        
+        self.writer_thread = None
+        self.stats_thread = None
     
     def setup_logging(self):
         """设置日志"""
@@ -144,7 +168,7 @@ class KlineCollector:
             self.logger.info("✓ Redis连接成功")
             return client
         except Exception as e:
-            self.logger.warning(f"⚠️ Redis连接失败: {e}")
+            self.logger.warning(f"⚠️ Redis连接失败: {e}. 将不使用Redis缓存。")
             return None
     
     def get_all_usdt_symbols(self) -> List[str]:
@@ -157,11 +181,8 @@ class KlineCollector:
             
             for s in exchange_info['symbols']:
                 symbol = s['symbol']
-                # 只要USDT交易对
-                if symbol.endswith(self.config.QUOTE_ASSET) and s['status'] == 'TRADING':
-                    # 排除杠杆代币
-                    if not any(x in symbol for x in ['UP', 'DOWN', 'BULL', 'BEAR']):
-                        symbols.append(symbol.lower())
+                if s['status'] == 'TRADING' and self._is_valid_usdt_symbol(symbol):
+                    symbols.append(symbol.lower())
             
             self.logger.info(f"✓ 找到 {len(symbols)} 个USDT交易对")
             return symbols
@@ -170,6 +191,12 @@ class KlineCollector:
             self.logger.error(f"❌ 获取交易对失败: {e}")
             return []
     
+
+    def _is_valid_usdt_symbol(self, symbol: str) -> bool:
+        """检查是否是有效的USDT交易对，并排除杠杆代币"""
+        return symbol.endswith(self.config.QUOTE_ASSET) and \
+               not any(x in symbol for x in self.config.LEVERAGED_TOKEN_SUFFIXES)
+
     def handle_kline_message(self, msg: Dict):
         """处理K线消息"""
         try:
@@ -177,20 +204,30 @@ class KlineCollector:
                 return
             
             k = msg['k']
-            symbol = k['s']
             
-            # 提取K线数据
+            # 提取原始K线数据字段
+            k_symbol = k['s']
+            k_interval = k['i']
+            k_ts = k['t']
+            k_open = float(k['o'])
+            k_high = float(k['h'])
+            k_low = float(k['l'])
+            k_close = float(k['c'])
+            k_volume = float(k['v'])
+            k_is_closed = k['x']
+
+            # 构建K线数据字典
             kline_data = {
                 'market': 'binance',
-                'symbol': symbol,
-                'interval': k['i'],
-                'ts': k['t'],
-                'open': float(k['o']),
-                'high': float(k['h']),
-                'low': float(k['l']),
-                'close': float(k['c']),
-                'volume': float(k['v']),
-                'is_closed': k['x']
+                'symbol': k_symbol,
+                'interval': k_interval,
+                'ts': k_ts,
+                'open': k_open,
+                'high': k_high,
+                'low': k_low,
+                'close': k_close,
+                'volume': k_volume,
+                'is_closed': k_is_closed
             }
             
             # 只有K线关闭时才写入数据库（避免重复写入）
@@ -201,6 +238,8 @@ class KlineCollector:
                 with self.stats_lock:
                     self.stats['total_received'] += 1
                     self.stats['last_update'] = datetime.now()
+                
+                self.check_alerts() # 添加此行：检查报警
             
             # 始终更新Redis（包括未关闭的K线，用于实时显示）
             if self.redis:
@@ -240,7 +279,73 @@ class KlineCollector:
                 
         except Exception as e:
             self.logger.debug(f"更新Redis缓存失败: {e}")
-    
+
+    def _get_kline_data_for_alert(self, symbol: str, interval: str, limit: int) -> List[Tuple]:
+        """从Redis或SQLite获取最近的K线数据"""
+        # 优先从Redis获取
+        if self.redis:
+            list_key = f"kline_list:{symbol}:{interval}"
+            redis_klines_raw = self.redis.lrange(list_key, 0, limit - 1)
+            if redis_klines_raw:
+                klines = []
+                for k_raw in redis_klines_raw:
+                    k = json.loads(k_raw)
+                    # 转换成与db查询结果一致的格式: (ts, open, high, low, close, volume, is_closed)
+                    klines.append((k['ts'], k['open'], k['high'], k['low'], k['close'], k['volume'], k['is_closed']))
+                return klines[::-1] # Redis返回的是倒序，这里需要正序
+
+        # 如果Redis没有，或者Redis不可用，则从SQLite获取
+        try:
+            return self.db.query_klines(symbol, interval, limit)
+        except Exception as e:
+            self.logger.error(f"❌ 从SQLite获取K线数据失败 ({symbol}-{interval}): {e}")
+            return []
+
+    def check_alerts(self):
+        """检查所有报警规则，并在满足条件时发出警报"""
+        for rule in self.config.ALERT_RULES:
+            symbol = rule['symbol']
+            interval = rule['interval']
+            percentage_change = rule['percentage_change']
+
+            # 获取最近的K线数据
+            klines = self._get_kline_data_for_alert(symbol, interval, 2) # 需要至少2条K线来计算涨幅
+
+            if len(klines) < 2:
+                # self.logger.debug(f"ℹ️ 报警规则 {symbol}-{interval}：K线数据不足，无法检查。")
+                continue
+
+            # klines 返回的是升序排列的，所以 klines[-1] 是最新的，klines[0] 是倒数第二新的
+            # 实际上，如果获取2条，klines[1]是最新，klines[0]是前一个
+            old_kline = klines[0]
+            new_kline = klines[1]
+
+            # 计算涨幅
+            # K线数据格式: (ts, open, high, low, close, volume, is_closed)
+            old_close = old_kline[4] # 倒数第二根K线的收盘价
+            new_close = new_kline[4] # 最新K线的收盘价
+
+            if old_close == 0: # 避免除以零
+                continue
+
+            change = (new_close - old_close) / old_close * 100
+
+            if change >= percentage_change:
+                alert_message = (
+                    f"🚨 报警！{symbol.upper()} 在 {interval} 周期内上涨 {change:.2f}% (阈值: {percentage_change:.2f}%) "
+                    f"[时间: {datetime.fromtimestamp(new_kline[0]/1000).strftime('%Y-%m-%d %H:%M:%S')}]"
+                )
+                self.logger.warning(alert_message)
+                
+                # 将警报写入数据库
+                self.db.insert_alert(
+                    symbol=symbol,
+                    interval=interval,
+                    timestamp=new_kline[0], # 使用K线的开始时间作为报警时间戳
+                    percentage_change=change,
+                    alert_message=alert_message
+                )
+
     def batch_writer_thread(self):
         """批量写入线程"""
         self.logger.info("🔄 批量写入线程启动")
@@ -282,7 +387,7 @@ class KlineCollector:
                         with self.stats_lock:
                             self.stats['total_written'] += len(batch)
                         
-                        self.logger.debug(f"✓ 批量写入 {len(batch)} 条K线数据")
+                        self.logger.info(f"✓ 批量写入 {len(batch)} 条K线数据")
                         batch = []
                         last_write = now
                         
@@ -356,12 +461,12 @@ class KlineCollector:
         self.running = True
         
         # 启动批量写入线程
-        writer_thread = threading.Thread(target=self.batch_writer_thread, daemon=True)
-        writer_thread.start()
+        self.writer_thread = threading.Thread(target=self.batch_writer_thread, daemon=True)
+        self.writer_thread.start()
         
         # 启动统计报告线程
-        stats_thread = threading.Thread(target=self.stats_reporter_thread, daemon=True)
-        stats_thread.start()
+        self.stats_thread = threading.Thread(target=self.stats_reporter_thread, daemon=True)
+        self.stats_thread.start()
         
         # 启动WebSocket流
         self.logger.info("🌐 启动WebSocket连接...")
@@ -406,6 +511,14 @@ class KlineCollector:
         self.logger.info("🛑 正在停止采集器...")
         
         self.running = False
+        
+        # 等待所有线程完成
+        if self.writer_thread and self.writer_thread.is_alive():
+            self.logger.info("⏳ 正在等待批量写入线程完成...")
+            self.writer_thread.join()
+        if self.stats_thread and self.stats_thread.is_alive():
+            self.logger.info("⏳ 正在等待统计报告线程完成...")
+            self.stats_thread.join()
         
         # 停止WebSocket
         if self.twm:

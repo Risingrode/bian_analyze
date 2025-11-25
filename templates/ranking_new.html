@@ -7,8 +7,21 @@
     <link rel="stylesheet" href="/static/main.css">
 </head>
 <body>
+    <!-- 移动端菜单按钮 -->
+    <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="菜单">
+        <span></span>
+        <span></span>
+        <span></span>
+    </button>
+    
+    <!-- 遮罩层 -->
+    <div class="overlay" onclick="toggleSidebar()"></div>
+    
+    <!-- Toast通知容器 -->
+    <div class="toast-container" id="toastContainer"></div>
+    
     <!-- 侧边导航栏 -->
-    <nav class="sidebar">
+    <nav class="sidebar" id="sidebar">
         <div class="sidebar-header">
             <h2>🚀 币安分析</h2>
         </div>
@@ -61,13 +74,18 @@
                 <span class="subtitle">实时监控 · 智能排序</span>
             </div>
             <div class="topbar-right">
-                <div class="update-time">
-                    <span class="label">更新时间:</span>
-                    <span class="value">{{ update_time }}</span>
+                <div class="toolbar">
+                    <div class="update-time">
+                        <span class="label">更新时间:</span>
+                        <span class="value">{{ update_time }}</span>
+                    </div>
+                    <button class="export-btn" onclick="exportData()">
+                        <span>📥</span> 导出
+                    </button>
+                    <button class="refresh-btn" onclick="refreshData()">
+                        <span>⟳</span> 刷新
+                    </button>
                 </div>
-                <button class="refresh-btn" onclick="refreshData()">
-                    <span>⟳</span> 刷新
-                </button>
             </div>
         </header>
 
@@ -973,8 +991,8 @@
                     if (activeFilters.trend === 'down' && !trend.includes('下跌')) show = false;
                 }
 
-                row.style.display = shouldShow ? '' : 'none';
-                if (shouldShow) visibleCount++;
+                row.style.display = show ? '' : 'none';
+                if (show) visibleCount++;
             });
 
             document.getElementById('displayCount').textContent = visibleCount;
@@ -1025,7 +1043,191 @@
                 console.log('Status checked:', data);
             });
         }, 30000);
+
+        // ==================== 新增功能 ====================
+
+        // 移动端侧边栏切换
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.querySelector('.overlay');
+            const menuBtn = document.querySelector('.mobile-menu-btn');
+            
+            sidebar.classList.toggle('open');
+            overlay.classList.toggle('show');
+            menuBtn.classList.toggle('active');
+        }
+
+        // Toast通知
+        function showToast(message, type = 'info', duration = 3000) {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            
+            const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
+            toast.innerHTML = `<span>${icons[type]}</span><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.add('hiding');
+                setTimeout(() => toast.remove(), 300);
+            }, duration);
+        }
+
+        // 导出数据
+        function exportData() {
+            const rows = document.querySelectorAll('.coin-row:not([style*="display: none"])');
+            if (rows.length === 0) {
+                showToast('没有数据可导出', 'warning');
+                return;
+            }
+
+            let csv = 'BOM\uFEFF';  // UTF-8 BOM
+            csv += '排名,币种,价格,24H涨跌%,成交量,潜力评分,风险评分,趋势,动量,RSI,建议\n';
+            
+            rows.forEach(row => {
+                const data = [
+                    row.dataset.rank,
+                    row.dataset.symbol,
+                    row.dataset.price,
+                    row.dataset.change,
+                    row.dataset.volume,
+                    row.dataset.potential,
+                    row.dataset.risk,
+                    row.dataset.trend,
+                    row.dataset.momentum,
+                    row.dataset.rsi,
+                    row.dataset.recommendation
+                ];
+                csv += data.join(',') + '\n';
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `币种排行榜_${new Date().toISOString().slice(0,10)}.csv`;
+            link.click();
+            
+            showToast(`已导出 ${rows.length} 条数据`, 'success');
+        }
+
+        // 主题切换
+        function toggleTheme() {
+            const html = document.documentElement;
+            const currentTheme = html.getAttribute('data-theme');
+            const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+            html.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+            
+            const btn = document.querySelector('.theme-toggle');
+            btn.textContent = newTheme === 'light' ? '🌙' : '☀️';
+            
+            showToast(`已切换到${newTheme === 'light' ? '亮色' : '暗黑'}主题`, 'info');
+        }
+
+        // 初始化主题
+        (function initTheme() {
+            const savedTheme = localStorage.getItem('theme') || 'dark';
+            document.documentElement.setAttribute('data-theme', savedTheme);
+        })();
+
+        // 键盘快捷键
+        document.addEventListener('keydown', function(e) {
+            // Ctrl/Cmd + K: 聚焦搜索
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+                e.preventDefault();
+                document.getElementById('searchInput').focus();
+            }
+            // Ctrl/Cmd + E: 导出
+            if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
+                e.preventDefault();
+                exportData();
+            }
+            // R: 刷新
+            if (e.key === 'r' && !e.ctrlKey && !e.metaKey && document.activeElement.tagName !== 'INPUT') {
+                refreshData();
+            }
+            // Esc: 清除筛选
+            if (e.key === 'Escape') {
+                clearFilters();
+            }
+            // ?: 显示快捷键提示
+            if (e.key === '?') {
+                toggleShortcutHint();
+            }
+        });
+
+        // 快捷键提示
+        function toggleShortcutHint() {
+            let hint = document.querySelector('.shortcut-hint');
+            if (!hint) {
+                hint = document.createElement('div');
+                hint.className = 'shortcut-hint';
+                hint.innerHTML = `
+                    <strong>快捷键:</strong>
+                    <kbd>Ctrl</kbd>+<kbd>K</kbd> 搜索 |
+                    <kbd>Ctrl</kbd>+<kbd>E</kbd> 导出 |
+                    <kbd>R</kbd> 刷新 |
+                    <kbd>Esc</kbd> 清除筛选
+                `;
+                document.body.appendChild(hint);
+            }
+            hint.classList.toggle('show');
+            setTimeout(() => hint.classList.remove('show'), 5000);
+        }
+
+        // 收藏功能
+        let favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+
+        function toggleFavorite(symbol) {
+            const index = favorites.indexOf(symbol);
+            if (index > -1) {
+                favorites.splice(index, 1);
+                showToast(`已取消收藏 ${symbol}`, 'info');
+            } else {
+                favorites.push(symbol);
+                showToast(`已收藏 ${symbol}`, 'success');
+            }
+            localStorage.setItem('favorites', JSON.stringify(favorites));
+            updateFavoriteButtons();
+        }
+
+        function updateFavoriteButtons() {
+            document.querySelectorAll('.favorite-btn').forEach(btn => {
+                const symbol = btn.dataset.symbol;
+                btn.classList.toggle('active', favorites.includes(symbol));
+                btn.textContent = favorites.includes(symbol) ? '⭐' : '☆';
+            });
+        }
+
+        // 实时价格更新模拟（可连接WebSocket）
+        function simulatePriceUpdate() {
+            const rows = document.querySelectorAll('.coin-row');
+            const randomRow = rows[Math.floor(Math.random() * rows.length)];
+            if (randomRow) {
+                const priceCell = randomRow.querySelector('.price-cell');
+                const isUp = Math.random() > 0.5;
+                priceCell.classList.add(isUp ? 'price-flash-up' : 'price-flash-down');
+                setTimeout(() => {
+                    priceCell.classList.remove('price-flash-up', 'price-flash-down');
+                }, 500);
+            }
+        }
+
+        // 每5秒模拟一次价格更新
+        setInterval(simulatePriceUpdate, 5000);
+
+        // 页面加载完成
+        document.addEventListener('DOMContentLoaded', function() {
+            updateFavoriteButtons();
+            console.log('🚀 排行榜已加载，按 ? 查看快捷键');
+        });
     </script>
+
+    <!-- 主题切换按钮 -->
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="切换主题">
+        ☀️
+    </button>
 </body>
 </html>
 

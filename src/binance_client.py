@@ -21,11 +21,9 @@ from binance.client import Client
 
 from data_cache import DataCache
 
-# New lightweight WS client (Spot)
-try:
-    from src.ws.spot_ws import AsyncSpotWSClient
-except Exception:  # running as module
-    from ws.spot_ws import AsyncSpotWSClient
+# WebSocket客户端（可选）
+# 注意：spot_ws模块已移除，WebSocket功能需要时可重新实现
+AsyncSpotWSClient = None
 
 
 class TokenBucket:
@@ -726,82 +724,9 @@ class BinanceDataCollector:
             return []
     
     def start_kline_socket(self, symbol: str, interval: str, callback: Callable):
-        """启动K线WebSocket"""
-        # Prefer lightweight custom WS (Spot)
-        if not self.spot_ws:
-            self.spot_ws = AsyncSpotWSClient()
-            self.spot_ws.start()
-        
-        socket_key = f"{symbol}_{interval}_kline"
-        
-        def process_message(msg):
-            """处理K线消息（兼容TWM与自研WS）"""
-            try:
-                # 兼容 python-binance TWM 结构
-                if isinstance(msg, dict) and 'e' in msg and msg.get('e') == 'kline':
-                    kline = msg['k']
-                    data = {
-                        'symbol': kline['s'],
-                        'timestamp': kline['t'],  # 保持毫秒时间戳
-                        'open': float(kline['o']),
-                        'high': float(kline['h']),
-                        'low': float(kline['l']),
-                        'close': float(kline['c']),
-                        'volume': float(kline['v']),
-                        'is_closed': kline['x']
-                    }
-                # 自研 WS 结构（已归一化）
-                elif isinstance(msg, dict) and all(k in msg for k in ('symbol','open','high','low','close','volume','timestamp')):
-                    ts = msg.get('timestamp')
-                    # 确保时间戳是整数毫秒
-                    if isinstance(ts, (int, float)):
-                        ts = int(ts)
-                    data = {
-                        'symbol': msg.get('symbol'),
-                        'timestamp': ts,
-                        'open': float(msg.get('open', 0)),
-                        'high': float(msg.get('high', 0)),
-                        'low': float(msg.get('low', 0)),
-                        'close': float(msg.get('close', 0)),
-                        'volume': float(msg.get('volume', 0)),
-                        'is_closed': bool(msg.get('is_closed', False))
-                    }
-                else:
-                    self.logger.warning(f"未知的K线消息格式: {msg}")
-                    return
-
-                # 缓存到Redis（只存收盘K线）
-                if self.redis and data.get('is_closed'):
-                    key = f"kline:{symbol}:{interval}"
-                    # 转换时间戳为可序列化格式
-                    cache_data = {**data, 'timestamp': data['timestamp']}
-                    self.redis.lpush(key, json.dumps(cache_data, default=str))
-                    self.redis.ltrim(key, 0, 999)
-
-                # 写入数据库（仅收盘K线）
-                try:
-                    if self.db and data.get('is_closed'):
-                        ts_ms = int(data['timestamp']) if isinstance(data['timestamp'], (int, float)) else int(pd.Timestamp(data['timestamp']).value // 1_000_000)
-                        self.db.upsert_kline(
-                            market='SPOT', symbol=str(symbol).upper(), interval=interval,
-                            ts_ms=ts_ms, o=data['open'], h=data['high'], l=data['low'], c=data['close'], v=data['volume'],
-                            is_closed=True
-                        )
-                except Exception as exc:
-                    self.logger.debug(f"写入DB失败: {exc}")
-
-                callback(data)
-            except Exception as e:
-                self.logger.error(f"处理K线消息失败: {e}, 消息: {msg}")
-        
-        # Subscribe via custom WS（周期规范化）
-        interval_norm = self._normalize_interval(interval)
-        self.spot_ws.subscribe_kline(symbol, interval_norm, process_message)
-        self.websocket_callbacks[socket_key] = process_message
-        stream_name = f"{symbol.lower()}@kline_{interval_norm}"
-        self._ws_streams.add(stream_name)
-        self.rate_metrics['ws_subscriptions'] = len(self._ws_streams)
-        self.logger.info(f"已启动{symbol} {interval}K线WebSocket(Spot)")
+        """启动K线WebSocket（当前未实现，使用REST轮询替代）"""
+        self.logger.warning(f"WebSocket功能暂未启用，{symbol} {interval} K线将使用REST API轮询")
+        # WebSocket模块已移除，如需实时数据可重新实现或使用第三方库
     
     # 注释：start_trade_socket 方法已弃用
     # 原因：python-binance 1.0.20+ 版本已移除 ThreadedWebsocketManager
@@ -811,27 +736,11 @@ class BinanceDataCollector:
     #     pass
     
     def start_ticker_socket(self, symbol: str, callback: Callable):
-        """启动ticker WebSocket"""
-        if not self.spot_ws:
-            self.spot_ws = AsyncSpotWSClient()
-            self.spot_ws.start()
-        socket_key = f"{symbol}_ticker"
-        def process_message(msg):
-            if msg:
-                callback(msg)
-        self.spot_ws.subscribe_mini_ticker(symbol, process_message)
-        self.websocket_callbacks[socket_key] = process_message
-        stream_name = f"{symbol.lower()}@miniTicker"
-        self._ws_streams.add(stream_name)
-        self.rate_metrics['ws_subscriptions'] = len(self._ws_streams)
-        self.logger.info(f"已启动{symbol} Ticker WebSocket(Spot)")
+        """启动ticker WebSocket（当前未实现，使用REST轮询替代）"""
+        self.logger.warning(f"WebSocket功能暂未启用，{symbol} Ticker将使用REST API轮询")
     
     def stop_all_sockets(self):
         """停止所有WebSocket连接"""
-        # if self.twm:  # ThreadedWebsocketManager 已弃用
-        #     self.twm.stop()
-        if self.spot_ws:
-            self.spot_ws.stop()
         self._ws_streams.clear()
         self.rate_metrics['ws_subscriptions'] = 0
         self.logger.info("已停止所有WebSocket连接")

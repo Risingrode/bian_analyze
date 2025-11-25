@@ -12,8 +12,12 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from .pattern_analyzer import PatternAnalyzer
-from .technical_analyzer import TechnicalAnalyzer
+try:
+    from .candlestick_patterns import CandlestickPatternRecognizer
+    from .technical_analyzer import TechnicalAnalyzer
+except ImportError:
+    from candlestick_patterns import CandlestickPatternRecognizer
+    from technical_analyzer import TechnicalAnalyzer
 
 
 def smooth_and_normalize(series: pd.Series,
@@ -94,7 +98,7 @@ class AdvancedScoringEngine:
     
     def __init__(self):
         self.logger = logging.getLogger(__name__)
-        self.pattern_analyzer = PatternAnalyzer()  # K线形态分析器
+        self.pattern_recognizer = CandlestickPatternRecognizer()  # K线形态识别器
         self.tech_analyzer = TechnicalAnalyzer()
         self.tf_weights = {'1h': 0.3, '4h': 0.3, '1d': 0.4}
         self.multi_tf_builder = MultiTimeframeFeatureSynthesizer(self.tf_weights)
@@ -529,18 +533,18 @@ class AdvancedScoringEngine:
         
         try:
             # 分析K线形态
-            analysis = self.pattern_analyzer.analyze(klines_1d)
+            patterns = self.pattern_recognizer.recognize_patterns(klines_1d)
             
-            if not analysis['patterns']:
+            if not patterns:
                 return score
             
-            summary = analysis['summary']
+            summary = self.pattern_recognizer.get_pattern_summary(patterns)
             bullish_count = summary['bullish']
             bearish_count = summary['bearish']
             
             # 根据形态数量和强度调整评分
             if bullish_count > 0:
-                bullish_patterns = [p for p in analysis['patterns'] if p['signal'] == 'bullish']
+                bullish_patterns = [p for p in patterns if p['signal'] == 'bullish']
                 max_strength = max([p['strength'] for p in bullish_patterns], default=50)
                 
                 # 基于最强形态强度的调整
@@ -561,7 +565,7 @@ class AdvancedScoringEngine:
             
             # 看跌形态扣分
             if bearish_count > 0:
-                bearish_patterns = [p for p in analysis['patterns'] if p['signal'] == 'bearish']
+                bearish_patterns = [p for p in patterns if p['signal'] == 'bearish']
                 max_strength = max([p['strength'] for p in bearish_patterns], default=50)
                 
                 if max_strength >= 85:
@@ -768,10 +772,11 @@ class AdvancedScoringEngine:
     def get_pattern_details(self, klines_1d: pd.DataFrame) -> Dict:
         """获取K线形态详情"""
         try:
-            analysis = self.pattern_analyzer.analyze(klines_1d)
+            patterns = self.pattern_recognizer.recognize_patterns(klines_1d)
+            summary = self.pattern_recognizer.get_pattern_summary(patterns)
             return {
-                'patterns': analysis['patterns'],
-                'summary': analysis['summary']
+                'patterns': patterns,
+                'summary': summary
             }
         except Exception as e:
             self.logger.error(f"获取K线形态详情失败: {e}")

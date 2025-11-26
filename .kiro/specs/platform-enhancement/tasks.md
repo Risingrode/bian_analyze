@@ -44,8 +44,8 @@
     - **Property 5: 筛选预设往返一致性**
     - **Validates: Requirements 2.3, 2.4**
 
-- [ ] 4. 实现增强报警服务
-  - [ ] 4.1 创建 AlertServiceEnhanced 核心类
+- [x] 4. 实现增强报警服务
+  - [x] 4.1 创建 AlertServiceEnhanced 核心类
     - 创建 `src/alert_service_enhanced.py`
     - 实现 create_rule、update_rule、delete_rule、get_rules 方法
     - 支持 price、change、rsi、funding_rate 等条件类型
@@ -53,14 +53,14 @@
   - [ ]* 4.2 编写报警规则属性测试
     - **Property 6: 报警规则条件支持**
     - **Validates: Requirements 3.1**
-  - [ ] 4.3 实现报警触发和冷却机制
+  - [x] 4.3 实现报警触发和冷却机制
     - 实现 check_alerts 方法检测报警条件
     - 实现 is_in_cooldown 方法处理冷却逻辑
     - _Requirements: 3.3_
   - [ ]* 4.4 编写冷却机制属性测试
     - **Property 7: 报警冷却机制**
     - **Validates: Requirements 3.3**
-  - [ ] 4.5 实现报警历史记录
+  - [x] 4.5 实现报警历史记录
     - 实现 get_alert_history 方法
     - 记录报警时间、类型、触发条件、币种详情
     - _Requirements: 3.4_

@@ -1,0 +1,258 @@
+# 实现计划
+
+- [x] 1. 创建基础数据模型和数据库表
+  - [x] 1.1 创建数据模型定义文件
+    - 创建 `src/models/watchlist.py` 定义 WatchlistItem 模型
+    - 创建 `src/models/filter_preset.py` 定义 FilterPreset 模型
+    - 创建 `src/models/alert_rule.py` 定义 AlertRule 和 AlertHistory 模型
+    - _Requirements: 1.1, 2.3, 3.1_
+  - [x] 1.2 创建数据库迁移和表结构
+    - 在 `src/database/` 中添加新表的创建脚本
+    - 创建 watchlist、filter_presets、alert_rules、alert_history 表
+    - _Requirements: 1.1, 2.3, 3.4_
+
+- [x] 2. 实现自选列表服务
+  - [x] 2.1 创建 WatchlistService 核心类
+    - 创建 `src/watchlist_service.py`
+    - 实现 add_symbol、remove_symbol、get_watchlist、is_in_watchlist 方法
+    - 实现 get_watchlist_with_data 方法获取自选币种的实时数据
+    - _Requirements: 1.1, 1.2, 1.4_
+  - [ ]* 2.2 编写自选列表属性测试
+    - **Property 1: 自选列表添加删除一致性**
+    - **Property 2: 自选列表数据完整性**
+    - **Validates: Requirements 1.1, 1.2, 1.4**
+  - [x] 2.3 实现自选币种报警优先级逻辑
+    - 修改报警服务，自选币种报警优先推送
+    - _Requirements: 1.3_
+  - [ ]* 2.4 编写报警优先级属性测试
+    - **Property 3: 自选币种报警优先级**
+    - **Validates: Requirements 1.3**
+
+- [-] 3. 实现智能筛选服务
+  - [-] 3.1 创建 FilterService 核心类
+    - 创建 `src/filter_service.py`
+    - 实现 filter_coins 方法支持多条件筛选
+    - 支持 potential_score、risk_score、change_24h、volume、rsi 等条件
+    - _Requirements: 2.1_
+  - [ ]* 3.2 编写筛选功能属性测试
+    - **Property 4: 筛选条件正确过滤**
+    - **Validates: Requirements 2.1**
+  - [ ] 3.3 实现筛选预设功能
+    - 实现 save_preset、load_preset、get_presets、delete_preset 方法
+    - _Requirements: 2.3, 2.4_
+  - [ ]* 3.4 编写预设功能属性测试
+    - **Property 5: 筛选预设往返一致性**
+    - **Validates: Requirements 2.3, 2.4**
+
+- [ ] 4. 实现增强报警服务
+  - [ ] 4.1 创建 AlertServiceEnhanced 核心类
+    - 创建 `src/alert_service_enhanced.py`
+    - 实现 create_rule、update_rule、delete_rule、get_rules 方法
+    - 支持 price、change、rsi、funding_rate 等条件类型
+    - _Requirements: 3.1_
+  - [ ]* 4.2 编写报警规则属性测试
+    - **Property 6: 报警规则条件支持**
+    - **Validates: Requirements 3.1**
+  - [ ] 4.3 实现报警触发和冷却机制
+    - 实现 check_alerts 方法检测报警条件
+    - 实现 is_in_cooldown 方法处理冷却逻辑
+    - _Requirements: 3.3_
+  - [ ]* 4.4 编写冷却机制属性测试
+    - **Property 7: 报警冷却机制**
+    - **Validates: Requirements 3.3**
+  - [ ] 4.5 实现报警历史记录
+    - 实现 get_alert_history 方法
+    - 记录报警时间、类型、触发条件、币种详情
+    - _Requirements: 3.4_
+  - [ ]* 4.6 编写报警历史属性测试
+    - **Property 8: 报警历史记录完整性**
+    - **Validates: Requirements 3.4**
+
+- [ ] 5. Checkpoint - 确保所有测试通过
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 6. 实现合约数据服务
+  - [ ] 6.1 创建 FuturesService 核心类
+    - 创建 `src/futures_service.py`
+    - 实现 get_futures_data、get_funding_rate、get_open_interest、get_long_short_ratio 方法
+    - _Requirements: 9.1_
+  - [ ]* 6.2 编写合约数据属性测试
+    - **Property 17: 合约数据完整性**
+    - **Validates: Requirements 9.1**
+  - [ ] 6.3 实现资金费率异常检测
+    - 资金费率超过±0.1%标记为异常
+    - _Requirements: 9.2_
+  - [ ]* 6.4 编写资金费率异常属性测试
+    - **Property 18: 资金费率异常检测**
+    - **Validates: Requirements 9.2**
+  - [ ] 6.5 实现持仓量变化计算
+    - 计算24小时持仓量变化率
+    - _Requirements: 9.3_
+  - [ ]* 6.6 编写持仓量变化属性测试
+    - **Property 19: 持仓量变化计算**
+    - **Validates: Requirements 9.3**
+  - [ ] 6.7 实现合约筛选功能
+    - 在 FilterService 中添加合约筛选条件支持
+    - _Requirements: 9.4_
+  - [ ]* 6.8 编写合约筛选属性测试
+    - **Property 20: 合约筛选条件支持**
+    - **Validates: Requirements 9.4**
+  - [ ] 6.9 实现合约交易建议生成
+    - 实现 generate_trade_suggestion 方法
+    - 综合资金费率和多空比生成做多/做空/中性建议
+    - _Requirements: 9.5_
+  - [ ]* 6.10 编写交易建议属性测试
+    - **Property 21: 合约交易建议生成**
+    - **Validates: Requirements 9.5**
+
+- [ ] 7. 实现大盘监控服务
+  - [ ] 7.1 创建 MarketOverviewService 核心类
+    - 创建 `src/market_overview_service.py`
+    - 实现 get_overview 方法聚合所有大盘数据
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_
+  - [ ] 7.2 实现 BTC/ETH 状态获取
+    - 实现 get_btc_status、get_eth_status 方法
+    - 返回价格、涨跌幅、趋势、资金费率
+    - _Requirements: 10.1, 10.5_
+  - [ ]* 7.3 编写 BTC/ETH 数据属性测试
+    - **Property 22: 大盘BTC/ETH数据**
+    - **Property 26: BTC资金费率数据**
+    - **Validates: Requirements 10.1, 10.5**
+  - [ ] 7.4 实现市场情绪计算
+    - 实现 get_market_sentiment 方法
+    - 计算恐惧贪婪指数和情绪标签
+    - _Requirements: 10.2_
+  - [ ]* 7.5 编写市场情绪属性测试
+    - **Property 23: 市场情绪数据**
+    - **Validates: Requirements 10.2**
+  - [ ] 7.6 实现市场统计
+    - 实现 get_market_stats 方法
+    - 统计上涨下跌币种数量和比例
+    - _Requirements: 10.3_
+  - [ ]* 7.7 编写市场统计属性测试
+    - **Property 24: 市场统计数据**
+    - **Validates: Requirements 10.3**
+  - [ ] 7.8 实现合约市场统计
+    - 实现 get_futures_market_stats 方法
+    - 统计总持仓量和24小时变化
+    - _Requirements: 10.4_
+  - [ ]* 7.9 编写合约市场统计属性测试
+    - **Property 25: 合约市场统计**
+    - **Validates: Requirements 10.4**
+  - [ ] 7.10 实现大盘波动警示
+    - 实现 check_market_volatility 方法
+    - BTC涨跌幅超过10%时生成警示
+    - _Requirements: 10.6_
+  - [ ]* 7.11 编写波动警示属性测试
+    - **Property 27: 大盘波动警示**
+    - **Validates: Requirements 10.6**
+
+- [ ] 8. Checkpoint - 确保所有测试通过
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 9. 实现潜力币发现优化
+  - [ ] 9.1 优化评分引擎多维度评分
+    - 修改 `src/advanced_scoring.py`
+    - 确保评分结果包含所有维度分数
+    - _Requirements: 6.1_
+  - [ ]* 9.2 编写评分多维度属性测试
+    - **Property 11: 潜力评分多维度**
+    - **Validates: Requirements 6.1**
+  - [ ] 9.3 实现交易建议生成
+    - 在 OpportunityFinder 中增强交易建议
+    - 包含入场点、止损点、目标价
+    - _Requirements: 6.2_
+  - [ ]* 9.4 编写交易建议属性测试
+    - **Property 12: 交易建议完整性**
+    - **Validates: Requirements 6.2**
+  - [ ] 9.5 优化支撑阻力位识别
+    - 确保分析结果包含 support_levels 和 resistance_levels
+    - _Requirements: 6.3_
+  - [ ]* 9.6 编写支撑阻力位属性测试
+    - **Property 13: 支撑阻力位识别**
+    - **Validates: Requirements 6.3**
+  - [ ] 9.7 实现风险评估增强
+    - 添加最大回撤风险和波动率风险计算
+    - _Requirements: 6.4_
+  - [ ]* 9.8 编写风险评估属性测试
+    - **Property 14: 风险评估完整性**
+    - **Validates: Requirements 6.4**
+
+- [ ] 10. 实现数据导出服务
+  - [ ] 10.1 创建 ExportService 核心类
+    - 创建 `src/export_service.py`
+    - 实现 export_ranking、export_alerts、export_watchlist 方法
+    - 支持 CSV 和 JSON 格式
+    - _Requirements: 8.1, 8.2, 8.3_
+  - [ ]* 10.2 编写导出格式属性测试
+    - **Property 15: 数据导出格式正确性**
+    - **Property 16: 导出数据完整性**
+    - **Validates: Requirements 8.1, 8.2, 8.3**
+
+- [ ] 11. 实现 WebSocket 实时数据服务
+  - [ ] 11.1 创建 RealtimeService 核心类
+    - 创建 `src/ws/realtime_service.py`
+    - 实现 connect、disconnect、subscribe、unsubscribe 方法
+    - 实现自动重连机制
+    - _Requirements: 5.1, 5.3_
+  - [ ]* 11.2 编写 WebSocket 属性测试
+    - **Property 9: WebSocket重连机制**
+    - **Property 10: 订阅过滤正确性**
+    - **Validates: Requirements 5.3, 5.4**
+
+- [ ] 12. 实现 API 端点
+  - [ ] 12.1 添加自选列表 API
+    - GET /api/watchlist - 获取自选列表
+    - POST /api/watchlist - 添加自选
+    - DELETE /api/watchlist/<symbol> - 删除自选
+    - _Requirements: 1.1, 1.2, 1.4_
+  - [ ] 12.2 添加筛选 API
+    - POST /api/filter - 执行筛选
+    - GET /api/filter/presets - 获取预设列表
+    - POST /api/filter/presets - 保存预设
+    - DELETE /api/filter/presets/<id> - 删除预设
+    - _Requirements: 2.1, 2.3, 2.4_
+  - [ ] 12.3 添加报警 API
+    - GET /api/alerts/rules - 获取报警规则
+    - POST /api/alerts/rules - 创建报警规则
+    - PUT /api/alerts/rules/<id> - 更新报警规则
+    - DELETE /api/alerts/rules/<id> - 删除报警规则
+    - GET /api/alerts/history - 获取报警历史
+    - _Requirements: 3.1, 3.4_
+  - [ ] 12.4 添加合约数据 API
+    - GET /api/futures/<symbol> - 获取合约数据
+    - GET /api/futures/filter - 合约筛选
+    - _Requirements: 9.1, 9.4_
+  - [ ] 12.5 添加大盘数据 API
+    - GET /api/market/overview - 获取大盘概览
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
+  - [ ] 12.6 添加导出 API
+    - GET /api/export/ranking - 导出排行榜
+    - GET /api/export/alerts - 导出报警历史
+    - GET /api/export/watchlist - 导出自选列表
+    - _Requirements: 8.1, 8.2, 8.3_
+
+- [ ] 13. 实现前端界面
+  - [ ] 13.1 创建大盘情况组件
+    - 在仪表盘顶部添加大盘情况栏目
+    - 显示 BTC/ETH 价格、市场情绪、涨跌统计
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7_
+  - [ ] 13.2 创建自选列表页面
+    - 创建自选列表管理界面
+    - 支持添加、删除、查看自选币种
+    - _Requirements: 1.1, 1.2, 1.4_
+  - [ ] 13.3 创建智能筛选界面
+    - 创建筛选条件配置面板
+    - 支持预设保存和加载
+    - _Requirements: 2.1, 2.3, 2.4_
+  - [ ] 13.4 创建报警管理界面
+    - 创建报警规则配置页面
+    - 创建报警历史查看页面
+    - _Requirements: 3.1, 3.4_
+  - [ ] 13.5 优化移动端适配
+    - 添加响应式样式
+    - 优化触摸操作体验
+    - _Requirements: 7.1, 7.2, 7.3_
+
+- [ ] 14. Final Checkpoint - 确保所有测试通过
+  - Ensure all tests pass, ask the user if questions arise.

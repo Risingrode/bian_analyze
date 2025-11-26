@@ -8,6 +8,9 @@ from .base import Base, get_engine, init_db
 from .kline import Kline
 from .coin import Coin
 from .analysis import CoinAnalysis
+from .watchlist import WatchlistItem
+from .filter_preset import FilterPreset
+from .alert_rule import AlertRule, AlertHistory
 
 __all__ = [
     'Base',
@@ -16,5 +19,9 @@ __all__ = [
     'Kline',
     'Coin',
     'CoinAnalysis',
+    'WatchlistItem',
+    'FilterPreset',
+    'AlertRule',
+    'AlertHistory',
 ]
 

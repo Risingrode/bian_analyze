@@ -5,18 +5,28 @@ Design goals:
 - Per-symbol EWM baselines for level detection
 - z-score (EWM-based) thresholds for multi-level alerts
 - Debounce/cooldown per (symbol, rule)
+- Watchlist priority: alerts for watchlist symbols are prioritized
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 from datetime import datetime, timedelta
 import math
 
 
 def _now() -> datetime:
     return datetime.utcnow()
+
+
+# 报警级别优先级映射（数字越小优先级越高）
+LEVEL_PRIORITY = {
+    'critical': 1,
+    'important': 2,
+    'warning': 3,
+    'info': 4
+}
 
 
 @dataclass
@@ -56,7 +66,8 @@ class LightAlertEngine:
     def __init__(self,
                  alpha: float = 0.2,
                  cooldowns: Optional[Dict[str, int]] = None,
-                 thresholds: Optional[Dict[str, float]] = None):
+                 thresholds: Optional[Dict[str, float]] = None,
+                 watchlist_service=None):
         self.alpha = alpha
         self.cooldowns = cooldowns or {
             'opportunity': 900,  # 15m
@@ -71,11 +82,39 @@ class LightAlertEngine:
             'conf_drop': -2.0
         }
         self.state: Dict[str, SymbolState] = {}
+        self.watchlist_service = watchlist_service
+        self._watchlist_cache: Set[str] = set()
+        self._watchlist_cache_time: Optional[datetime] = None
+        self._watchlist_cache_ttl = 60  # 缓存60秒
 
     def _state(self, symbol: str) -> SymbolState:
         if symbol not in self.state:
             self.state[symbol] = SymbolState()
         return self.state[symbol]
+    
+    def _refresh_watchlist_cache(self) -> None:
+        """刷新自选列表缓存"""
+        now = _now()
+        if (self._watchlist_cache_time is None or 
+            (now - self._watchlist_cache_time).total_seconds() > self._watchlist_cache_ttl):
+            if self.watchlist_service:
+                try:
+                    symbols = self.watchlist_service.get_watchlist_symbols()
+                    self._watchlist_cache = set(symbols)
+                except Exception:
+                    pass  # 保持旧缓存
+            self._watchlist_cache_time = now
+    
+    def is_in_watchlist(self, symbol: str) -> bool:
+        """检查币种是否在自选列表中"""
+        self._refresh_watchlist_cache()
+        return symbol.upper() in self._watchlist_cache
+    
+    def set_watchlist_service(self, watchlist_service) -> None:
+        """设置自选列表服务"""
+        self.watchlist_service = watchlist_service
+        self._watchlist_cache.clear()
+        self._watchlist_cache_time = None
 
     def _cooldown_ok(self, st: SymbolState, rule: str, now: datetime) -> Tuple[bool, int]:
         cd = self.cooldowns.get(rule, 600)
@@ -158,12 +197,14 @@ class LightAlertEngine:
 
     def _make_alert(self, symbol: str, atype: str, level: str, zmeta: Dict,
                     recommendation: str, potential: float, risk: float, confidence: float) -> Dict:
+        is_watchlist = self.is_in_watchlist(symbol)
         return {
             'ts': _now().isoformat(),
             'symbol': symbol,
             'type': atype,            # opportunity | risk | confidence
             'level': level,           # info | warning | important | critical
             'recommendation': recommendation,
+            'is_watchlist': is_watchlist,  # 是否为自选币种
             'metrics': {
                 'potential_score': round(potential, 2),
                 'risk_score': round(risk, 2),
@@ -171,9 +212,44 @@ class LightAlertEngine:
                 'z': zmeta
             }
         }
+    
+    def prioritize_alerts(self, alerts: List[Dict]) -> List[Dict]:
+        """
+        对报警列表进行优先级排序
+        
+        排序规则：
+        1. 自选币种优先
+        2. 报警级别（critical > important > warning > info）
+        3. 时间戳（最新的在前）
+        
+        Args:
+            alerts: 报警列表
+            
+        Returns:
+            排序后的报警列表
+        """
+        def sort_key(alert: Dict) -> Tuple[int, int, str]:
+            # 自选币种优先级：自选=0，非自选=1
+            watchlist_priority = 0 if alert.get('is_watchlist', False) else 1
+            # 报警级别优先级
+            level_priority = LEVEL_PRIORITY.get(alert.get('level', 'info'), 4)
+            # 时间戳（倒序，所以取负）
+            ts = alert.get('ts', '')
+            return (watchlist_priority, level_priority, ts)
+        
+        # 按优先级排序（自选优先，级别高优先，时间新优先）
+        return sorted(alerts, key=sort_key, reverse=False)
 
     def evaluate_batch(self, rows: List[Dict]) -> Dict:
-        """rows: list of coin dictionaries from ranking_data."""
+        """
+        批量评估报警
+        
+        Args:
+            rows: 币种数据列表
+            
+        Returns:
+            报警结果，自选币种报警优先排序
+        """
         all_alerts: List[Dict] = []
         for row in rows:
             sym = row.get('symbol')
@@ -181,9 +257,16 @@ class LightAlertEngine:
                 continue
             alerts = self.update_and_eval(sym, row)
             all_alerts.extend(alerts)
+        
+        # 按优先级排序：自选币种优先
+        all_alerts = self.prioritize_alerts(all_alerts)
+        
+        # 统计自选币种报警数量
+        watchlist_alerts = [a for a in all_alerts if a.get('is_watchlist', False)]
 
         summary = {
             'total': len(all_alerts),
+            'watchlist_count': len(watchlist_alerts),  # 自选币种报警数量
             'by_level': {
                 'critical': len([a for a in all_alerts if a['level'] == 'critical']),
                 'important': len([a for a in all_alerts if a['level'] == 'important']),

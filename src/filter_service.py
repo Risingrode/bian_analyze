@@ -266,4 +266,121 @@ class FilterService:
             conditions: 筛选条件
             
         Returns:
+            是否保存成功
+        """
+        try:
+            validated_conditions = self._validate_conditions(conditions)
+            
+            with session_scope() as session:
+                # 检查是否已存在同名预设
+                existing = session.query(FilterPreset).filter_by(name=name).first()
+                
+                if existing:
+                    # 更新现有预设
+                    existing.conditions = validated_conditions
+                    self.logger.info(f"更新筛选预设: {name}")
+                else:
+                    # 创建新预设
+                    preset = FilterPreset(name=name)
+                    preset.conditions = validated_conditions
+                    session.add(preset)
+                    self.logger.info(f"创建筛选预设: {name}")
+                
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"保存预设失败: {e}")
+            return False
+    
+    def load_preset(self, name: str) -> Optional[Dict[str, Any]]:
+        """
+        加载筛选预设
+        
+        Args:
+            name: 预设名称
+            
+        Returns:
+            预设条件字典，如果不存在返回 None
+        """
+        try:
+            with session_scope() as session:
+                preset = session.query(FilterPreset).filter_by(name=name).first()
+                
+                if preset:
+                    self.logger.info(f"加载筛选预设: {name}")
+                    return preset.conditions
+                else:
+                    self.logger.warning(f"预设不存在: {name}")
+                    return None
+                    
+        except Exception as e:
+            self.logger.error(f"加载预设失败: {e}")
+            return None
+    
+    def get_presets(self) -> List[Dict]:
+        """
+        获取所有筛选预设
+        
+        Returns:
+            预设列表
+        """
+        try:
+            with session_scope() as session:
+                presets = session.query(FilterPreset).order_by(
+                    FilterPreset.updated_at.desc()
+                ).all()
+                
+                result = [preset.to_dict() for preset in presets]
+                self.logger.info(f"获取 {len(result)} 个筛选预设")
+                return result
+                
+        except Exception as e:
+            self.logger.error(f"获取预设列表失败: {e}")
+            return []
+    
+    def delete_preset(self, name: str) -> bool:
+        """
+        删除筛选预设
+        
+        Args:
+            name: 预设名称
+            
+        Returns:
+            是否删除成功
+        """
+        try:
+            with session_scope() as session:
+                preset = session.query(FilterPreset).filter_by(name=name).first()
+                
+                if preset:
+                    session.delete(preset)
+                    self.logger.info(f"删除筛选预设: {name}")
+                    return True
+                else:
+                    self.logger.warning(f"预设不存在: {name}")
+                    return False
+                    
+        except Exception as e:
+            self.logger.error(f"删除预设失败: {e}")
+            return False
+    
+    def filter_with_preset(self, preset_name: str, 
+                           data_source: Optional[List[Dict]] = None) -> List[Dict]:
+        """
+        使用预设进行筛选
+        
+        Args:
+            preset_name: 预设名称
+            data_source: 可选的数据源
+            
+        Returns:
+            筛选结果列表
+        """
+        conditions = self.load_preset(preset_name)
+        
+        if conditions is None:
+            self.logger.error(f"无法加载预设: {preset_name}")
+            return []
+        
+        return self.filter_coins(conditions, data_source)
          

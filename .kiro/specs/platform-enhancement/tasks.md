@@ -28,8 +28,8 @@
     - **Property 3: 自选币种报警优先级**
     - **Validates: Requirements 1.3**
 
-- [-] 3. 实现智能筛选服务
-  - [-] 3.1 创建 FilterService 核心类
+- [x] 3. 实现智能筛选服务
+  - [x] 3.1 创建 FilterService 核心类
     - 创建 `src/filter_service.py`
     - 实现 filter_coins 方法支持多条件筛选
     - 支持 potential_score、risk_score、change_24h、volume、rsi 等条件
@@ -37,7 +37,7 @@
   - [ ]* 3.2 编写筛选功能属性测试
     - **Property 4: 筛选条件正确过滤**
     - **Validates: Requirements 2.1**
-  - [ ] 3.3 实现筛选预设功能
+  - [x] 3.3 实现筛选预设功能
     - 实现 save_preset、load_preset、get_presets、delete_preset 方法
     - _Requirements: 2.3, 2.4_
   - [ ]* 3.4 编写预设功能属性测试

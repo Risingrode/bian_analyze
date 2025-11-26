@@ -1,4 +1,39 @@
 {
   "mcpServers": {
+    "context7": {
+      "command": "/root/.nvm/versions/node/v24.11.1/bin/npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp@latest"
+      ],
+      "disabled": false,
+      "autoApprove": []
+    },
+    "filesystem": {
+      "command": "/root/.nvm/versions/node/v24.11.1/bin/npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/root"
+      ],
+      "disabled": false,
+      "autoApprove": []
+    },
+    "fetch": {
+      "command": "/root/.local/bin/uvx",
+      "args": [
+        "mcp-server-fetch"
+      ],
+      "disabled": false,
+      "autoApprove": []
+    },
+    "duckduckgo": {
+      "command": "/root/.local/bin/uvx",
+      "args": [
+        "duckduckgo-mcp-server"
+      ],
+      "disabled": false,
+      "autoApprove": []
+    }
   }
 }

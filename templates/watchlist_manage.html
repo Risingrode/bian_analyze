@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>自选列表 - 加密货币分析平台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-dark: #0d1117;
+            --bg-card: #161b22;
+            --border-color: #30363d;
+            --text-primary: #c9d1d9;
+            --text-secondary: #8b949e;
+            --accent-green: #3fb950;
+            --accent-red: #f85149;
+            --accent-yellow: #d29922;
+            --accent-blue: #58a6ff;
+        }
+        
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        .navbar {
+            background-color: var(--bg-card);
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+        }
+        
+        .card-header {
+            background-color: transparent;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+        }
+        
+        /* 搜索框 */
+        .search-container {
+            position: relative;
+        }
+        
+        .search-input {
+            background-color: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 8px;
+            padding: 0.75rem 1rem 0.75rem 2.5rem;
+            width: 100%;
+        }
+        
+        .search-input:focus {
+            outline: none;
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.1);
+        }
+        
+        .search-input::placeholder {
+            color: var(--text-secondary);
+        }
+        
+        .search-icon {
+            position: absolute;
+            left: 0.75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-secondary);
+        }
+        
+        /* 搜索结果下拉 */
+        .search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            margin-top: 4px;
+            max-height: 300px;
+            overflow-y: auto;
+            z-index: 1000;
+            display: none;
+        }
+        
+        .search-results.show {
+            display: block;
+        }
+        
+        .search-result-item {
+            padding: 0.75rem 1rem;
+            cursor: pointer;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .search-result-item:last-child {
+            border-bottom: none;
+        }
+        
+        .search-result-item:hover {
+            background-color: rgba(88, 166, 255, 0.1);
+        }
+        
+        /* 自选列表表格 */
+        .watchlist-table {
+            width: 100%;
+        }
+        
+        .watchlist-table th {
+            color: var(--text-secondary);
+            font-weight: 500;
+            padding: 0.75rem;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .watchlist-table td {
+            padding: 1rem 0.75rem;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+        
+        .watchlist-table tbody tr {
+            transition: background-color 0.2s;
+        }
+        
+        .watchlist-table tbody tr:hover {
+            background-color: rgba(255, 255, 255, 0.03);
+        }
+        
+        /* 币种信息 */
+        .symbol-info {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        
+        .symbol-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-green));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.875rem;
+        }
+        
+        .symbol-name {
+            font-weight: 600;
+            font-size: 1rem;
+        }
+        
+        .symbol-pair {
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+        }
+        
+        /* 价格和变化 */
+        .price-cell {
+            text-align: right;
+        }
+        
+        .price-value {
+            font-weight: 600;
+            font-size: 1rem;
+        }
+        
+        .change-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+        
+        .change-badge.positive {
+            background-color: rgba(63, 185, 80, 0.2);
+            color: var(--accent-green);
+        }
+        
+        .change-badge.negative {
+            background-color: rgba(248, 81, 73, 0.2);
+            color: var(--accent-red);
+        }
+        
+        /* 迷你图表 */
+        .mini-chart {
+            width: 100px;
+            height: 40px;
+        }
+        
+        /* 操作按钮 */
+        .action-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .action-btn:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+            color: var(--text-primary);
+        }
+        
+        .action-btn.delete:hover {
+            color: var(--accent-red);
+        }
+        
+        /* 标签 */
+        .tag-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            background-color: rgba(88, 166, 255, 0.2);
+            color: var(--accent-blue);
+            margin-right: 0.25rem;
+        }
+        
+        .tag-input {
+            background: transparent;
+            border: 1px dashed var(--border-color);
+            color: var(--text-primary);
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            width: 80px;
+        }
+        
+        .tag-input:focus {
+            outline: none;
+            border-color: var(--accent-blue);
+        }
+        
+        /* 空状态 */
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: var(--text-secondary);
+        }
+        
+        .empty-state i {
+            font-size: 4rem;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+        
+        /* 批量操作工具栏 */
+        .bulk-toolbar {
+            display: none;
+            padding: 0.75rem 1rem;
+            background: rgba(88, 166, 255, 0.1);
+            border-radius: 8px;
+            margin-bottom: 1rem;
+        }
+        
+        .bulk-toolbar.show {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        
+        /* 模态框样式 */
+        .modal-content {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+        }
+        
+        .modal-header, .modal-footer {
+            border-color: var(--border-color);
+        }
+        
+        .form-control, .form-select {
+            background-color: var(--bg-dark);
+            border-color: var(--border-color);
+            color: var(--text-primary);
+        }
+        
+        .form-control:focus, .form-select:focus {
+            background-color: var(--bg-dark);
+            border-color: var(--accent-blue);
+            color: var(--text-primary);
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.1);
+        }
+        
+        /* 按钮样式 */
+        .btn-primary {
+            background-color: var(--accent-blue);
+            border-color: var(--accent-blue);
+        }
+        
+        .btn-primary:hover {
+            background-color: #4293e6;
+            border-color: #4293e6;
+        }
+        
+        .btn-outline-secondary {
+            border-color: var(--border-color);
+            color: var(--text-secondary);
+        }
+        
+        .btn-outline-secondary:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+            border-color: var(--border-color);
+            color: var(--text-primary);
+        }
+        
+        /* 排序指示器 */
+        .sortable {
+            cursor: pointer;
+            user-select: none;
+        }
+        
+        .sortable:hover {
+            color: var(--accent-blue);
+        }
+        
+        .sort-icon {
+            margin-left: 0.25rem;
+            opacity: 0.5;
+        }
+        
+        .sortable.asc .sort-icon::after { content: '↑'; }
+        .sortable.desc .sort-icon::after { content: '↓'; }
+        
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .watchlist-table {
+                font-size: 0.875rem;
+            }
+            
+            .mini-chart {
+                display: none;
+            }
+            
+            .symbol-icon {
+                width: 28px;
+                height: 28px;
+                font-size: 0.75rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-chart-line me-2"></i>
+                加密货币分析平台
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/market-overview">大盘概览</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/ranking">排行榜</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/watchlist">自选列表</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/alerts">预警管理</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid py-4">
+        <!-- 页面标题和操作 -->
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+            <div>
+                <h4 class="mb-1">
+                    <i class="fas fa-star me-2"></i>
+                    自选列表
+                </h4>
+                <small class="text-secondary">管理您关注的加密货币</small>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary" onclick="exportWatchlist()">
+                    <i class="fas fa-download me-1"></i> 导出
+                </button>
+                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+                    <i class="fas fa-plus me-1"></i> 添加
+                </button>
+            </div>
+        </div>
+
+        <!-- 搜索和筛选 -->
+        <div class="row mb-4">
+            <div class="col-md-6 mb-3 mb-md-0">
+                <div class="search-container">
+                    <i class="fas fa-search search-icon"></i>
+                    <input type="text" class="search-input" id="searchInput" 
+                           placeholder="搜索币种 (如: BTC, ETH, SOL...)" 
+                           autocomplete="off">
+                    <div class="search-results" id="searchResults"></div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="d-flex gap-2 justify-content-md-end">
+                    <select class="form-select" style="width: auto;" id="filterTag">
+                        <option value="">所有标签</option>
+                    </select>
+                    <select class="form-select" style="width: auto;" id="sortBy">
+                        <option value="added">添加时间</option>
+                        <option value="symbol">币种名称</option>
+                        <option value="price">价格</option>
+                        <option value="change">涨跌幅</option>
+                        <option value="volume">成交量</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- 批量操作工具栏 -->
+        <div class="bulk-toolbar" id="bulkToolbar">
+            <div>
+                <input type="checkbox" id="selectAll" class="form-check-input me-2">
+                <span id="selectedCount">0</span> 项已选择
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-secondary" onclick="bulkAddTag()">
+                    <i class="fas fa-tag me-1"></i> 添加标签
+                </button>
+                <button class="btn btn-sm btn-outline-danger" onclick="bulkDelete()">
+                    <i class="fas fa-trash me-1"></i> 删除
+                </button>
+            </div>
+        </div>
+
+        <!-- 自选列表卡片 -->
+        <div class="card">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="watchlist-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 40px;">
+                                    <input type="checkbox" class="form-check-input" id="headerSelectAll">
+                                </th>
+                                <th class="sortable" data-sort="symbol">
+                                    币种 <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable text-end" data-sort="price">
+                                    价格 <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable text-end" data-sort="change">
+                                    24h涨跌 <span class="sort-icon"></span>
+                                </th>
+                                <th class="text-end d-none d-md-table-cell">走势</th>
+                                <th class="sortable text-end d-none d-lg-table-cell" data-sort="volume">
+                                    成交额 <span class="sort-icon"></span>
+                                </th>
+                                <th>标签</th>
+                                <th style="width: 120px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="watchlistBody">
+                            <!-- 动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- 空状态 -->
+                <div class="empty-state" id="emptyState" style="display: none;">
+                    <i class="far fa-star"></i>
+                    <h5>您的自选列表为空</h5>
+                    <p class="text-secondary">点击上方"添加"按钮开始添加您关注的币种</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加币种模态框 -->
+    <div class="modal fade" id="addModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">添加自选</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">搜索币种</label>
+                        <div class="search-container">
+                            <i class="fas fa-search search-icon"></i>
+                            <input type="text" class="search-input" id="modalSearchInput" 
+                                   placeholder="输入币种代码或名称">
+                            <div class="search-results" id="modalSearchResults"></div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">已选择</label>
+                        <div id="selectedSymbols" class="d-flex flex-wrap gap-2">
+                            <span class="text-secondary">请从上方搜索并选择币种</span>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">添加标签 (可选)</label>
+                        <input type="text" class="form-control" id="addTag" 
+                               placeholder="输入标签，如：DeFi, Layer1">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">备注 (可选)</label>
+                        <textarea class="form-control" id="addNote" rows="2" 
+                                  placeholder="添加备注信息"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="addToWatchlist()">添加</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 编辑模态框 -->
+    <div class="modal fade" id="editModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">编辑 <span id="editSymbol"></span></h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editSymbolValue">
+                    <div class="mb-3">
+                        <label class="form-label">标签</label>
+                        <input type="text" class="form-control" id="editTags" 
+                               placeholder="多个标签用逗号分隔">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">备注</label>
+                        <textarea class="form-control" id="editNote" rows="3"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">价格提醒</label>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <input type="number" class="form-control" id="editAlertHigh" 
+                                       placeholder="上涨提醒价">
+                            </div>
+                            <div class="col-6">
+                                <input type="number" class="form-control" id="editAlertLow" 
+                                       placeholder="下跌提醒价">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="saveEdit()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+        <div id="toast" class="toast" role="alert">
+            <div class="toast-body d-flex justify-content-between align-items-center">
+                <span id="toastMessage"></span>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let watchlistData = [];
+        let allSymbols = [];
+        let selectedSymbolsToAdd = new Set();
+        let currentSort = { field: 'added', direction: 'desc' };
+        
+        // 格式化工具函数
+        function formatNumber(num, decimals = 2) {
+            if (num === null || num === undefined) return '--';
+            if (num < 0.01) decimals = 6;
+            return parseFloat(num).toLocaleString('en-US', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatVolume(num) {
+            if (!num) return '--';
+            if (num >= 1e9) return '$' + (num / 1e9).toFixed(2) + 'B';
+            if (num >= 1e6) return '$' + (num / 1e6).toFixed(2) + 'M';
+            if (num >= 1e3) return '$' + (num / 1e3).toFixed(2) + 'K';
+            return '$' + num.toFixed(2);
+        }
+
+        function formatPercent(num) {
+            if (num === null || num === undefined) return '--%';
+            const sign = num >= 0 ? '+' : '';
+            return sign + num.toFixed(2) + '%';
+        }
+        
+        // 显示提示
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            toastMessage.textContent = message;
+            toast.className = 'toast bg-' + (type === 'success' ? 'success' : 'danger');
+            const bsToast = new bootstrap.Toast(toast);
+            bsToast.show();
+        }
+        
+        // 加载自选列表
+        async function loadWatchlist() {
+            try {
+                const response = await fetch('/api/watchlist');
+                const data = await response.json();
+                watchlistData = data.symbols || [];
+                renderWatchlist();
+                updateTagFilter();
+            } catch (error) {
+                console.error('Failed to load watchlist:', error);
+                showToast('加载自选列表失败', 'error');
+            }
+        }
+        
+        // 渲染自选列表
+        function renderWatchlist() {
+            const tbody = document.getElementById('watchlistBody');
+            const emptyState = document.getElementById('emptyState');
+            
+            if (watchlistData.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.style.display = 'block';
+                return;
+            }
+            
+            emptyState.style.display = 'none';
+            
+            // 排序
+            const sorted = [...watchlistData].sort((a, b) => {
+                let aVal = a[currentSort.field] || 0;
+                let bVal = b[currentSort.field] || 0;
+                
+                if (typeof aVal === 'string') {
+                    return currentSort.direction === 'asc' 
+                        ? aVal.localeCompare(bVal) 
+                        : bVal.localeCompare(aVal);
+                }
+                
+                return currentSort.direction === 'asc' ? aVal - bVal : bVal - aVal;
+            });
+            
+            tbody.innerHTML = sorted.map(item => {
+                const changeClass = item.change >= 0 ? 'positive' : 'negative';
+                const symbolShort = item.symbol.replace('USDT', '');
+                
+                return `
+                    <tr data-symbol="${item.symbol}">
+                        <td>
+                            <input type="checkbox" class="form-check-input row-checkbox">
+                        </td>
+                        <td>
+                            <div class="symbol-info">
+                                <div class="symbol-icon">${symbolShort.slice(0, 2)}</div>
+                                <div>
+                                    <div class="symbol-name">${symbolShort}</div>
+                                    <div class="symbol-pair">${item.symbol}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="price-cell">
+                            <div class="price-value">$${formatNumber(item.price)}</div>
+                        </td>
+                        <td class="text-end">
+                            <span class="change-badge ${changeClass}">
+                                ${formatPercent(item.change)}
+                            </span>
+                        </td>
+                        <td class="text-end d-none d-md-table-cell">
+                            <canvas class="mini-chart" id="chart-${item.symbol}"></canvas>
+                        </td>
+                        <td class="text-end d-none d-lg-table-cell">
+                            ${formatVolume(item.volume)}
+                        </td>
+                        <td>
+                            ${(item.tags || []).map(tag => 
+                                `<span class="tag-badge">${tag}</span>`
+                            ).join('')}
+                        </td>
+                        <td>
+                            <button class="action-btn" onclick="editSymbol('${item.symbol}')" title="编辑">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="action-btn" onclick="viewDetail('${item.symbol}')" title="查看详情">
+                                <i class="fas fa-chart-line"></i>
+                            </button>
+                            <button class="action-btn delete" onclick="deleteSymbol('${item.symbol}')" title="删除">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            
+            // 绑定复选框事件
+            bindCheckboxEvents();
+        }
+        
+        // 绑定复选框事件
+        function bindCheckboxEvents() {
+            const headerCheckbox = document.getElementById('headerSelectAll');
+            const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+            
+            headerCheckbox.addEventListener('change', function() {
+                rowCheckboxes.forEach(cb => cb.checked = this.checked);
+                updateBulkToolbar();
+            });
+            
+            rowCheckboxes.forEach(cb => {
+                cb.addEventListener('change', updateBulkToolbar);
+            });
+        }
+        
+        // 更新批量操作工具栏
+        function updateBulkToolbar() {
+            const selected = document.querySelectorAll('.row-checkbox:checked').length;
+            const toolbar = document.getElementById('bulkToolbar');
+            const countSpan = document.getElementById('selectedCount');
+            
+            if (selected > 0) {
+                toolbar.classList.add('show');
+                countSpan.textContent = selected;
+            } else {
+                toolbar.classList.remove('show');
+            }
+        }
+        
+        // 更新标签筛选器
+        function updateTagFilter() {
+            const select = document.getElementById('filterTag');
+            const tags = new Set();
+            
+            watchlistData.forEach(item => {
+                (item.tags || []).forEach(tag => tags.add(tag));
+            });
+            
+            select.innerHTML = '<option value="">所有标签</option>' +
+                Array.from(tags).map(tag => 
+                    `<option value="${tag}">${tag}</option>`
+                ).join('');
+        }
+        
+        // 搜索功能
+        async function searchSymbols(query, resultsElement) {
+            if (!query || query.length < 1) {
+                resultsElement.classList.remove('show');
+                return;
+            }
+            
+            // 如果没有缓存所有交易对，先获取
+            if (allSymbols.length === 0) {
+                try {
+                    const response = await fetch('/api/symbols');
+                    allSymbols = await response.json();
+                } catch (error) {
+                    console.error('Failed to fetch symbols:', error);
+                    allSymbols = [];
+                }
+            }
+            
+            const filtered = allSymbols
+                .filter(s => s.symbol.toLowerCase().includes(query.toLowerCase()))
+                .slice(0, 10);
+            
+            if (filtered.length === 0) {
+                resultsElement.innerHTML = '<div class="search-result-item text-secondary">未找到匹配的币种</div>';
+            } else {
+                resultsElement.innerHTML = filtered.map(s => `
+                    <div class="search-result-item" onclick="selectSymbol('${s.symbol}', this)">
+                        <div>
+                            <strong>${s.symbol.replace('USDT', '')}</strong>
+                            <span class="text-secondary">/USDT</span>
+                        </div>
+                        <small class="text-secondary">$${formatNumber(s.price)}</small>
+                    </div>
+                `).join('');
+            }
+            
+            resultsElement.classList.add('show');
+        }
+        
+        // 选择币种
+        function selectSymbol(symbol, element) {
+            const modalResults = document.getElementById('modalSearchResults');
+            const selectedDiv = document.getElementById('selectedSymbols');
+            
+            if (selectedSymbolsToAdd.has(symbol)) {
+                selectedSymbolsToAdd.delete(symbol);
+            } else {
+                selectedSymbolsToAdd.add(symbol);
+            }
+            
+            // 更新已选择显示
+            if (selectedSymbolsToAdd.size === 0) {
+                selectedDiv.innerHTML = '<span class="text-secondary">请从上方搜索并选择币种</span>';
+            } else {
+                selectedDiv.innerHTML = Array.from(selectedSymbolsToAdd).map(s => `
+                    <span class="tag-badge">
+                        ${s.replace('USDT', '')}
+                        <i class="fas fa-times ms-1" style="cursor:pointer" onclick="removeSelectedSymbol('${s}')"></i>
+                    </span>
+                `).join('');
+            }
+            
+            modalResults.classList.remove('show');
+            document.getElementById('modalSearchInput').value = '';
+        }
+        
+        function removeSelectedSymbol(symbol) {
+            selectedSymbolsToAdd.delete(symbol);
+            selectSymbol('', null); // 触发更新显示
+        }
+        
+        // 添加到自选列表
+        async function addToWatchlist() {
+            if (selectedSymbolsToAdd.size === 0) {
+                showToast('请先选择要添加的币种', 'error');
+                return;
+            }
+            
+            const tag = document.getElementById('addTag').value.trim();
+            const note = document.getElementById('addNote').value.trim();
+            
+            try {
+                for (const symbol of selectedSymbolsToAdd) {
+                    await fetch('/api/watchlist', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            symbol: symbol,
+                            tags: tag ? tag.split(',').map(t => t.trim()) : [],
+                            note: note
+                        })
+                    });
+                }
+                
+                showToast(`成功添加 ${selectedSymbolsToAdd.size} 个币种`);
+                selectedSymbolsToAdd.clear();
+                document.getElementById('addTag').value = '';
+                document.getElementById('addNote').value = '';
+                document.getElementById('selectedSymbols').innerHTML = 
+                    '<span class="text-secondary">请从上方搜索并选择币种</span>';
+                
+                bootstrap.Modal.getInstance(document.getElementById('addModal')).hide();
+                loadWatchlist();
+                
+            } catch (error) {
+                console.error('Failed to add to watchlist:', error);
+                showToast('添加失败', 'error');
+            }
+        }
+        
+        // 删除币种
+        async function deleteSymbol(symbol) {
+            if (!confirm(`确定要从自选列表中移除 ${symbol} 吗？`)) {
+                return;
+            }
+            
+            try {
+                await fetch(`/api/watchlist/${symbol}`, { method: 'DELETE' });
+                showToast(`已移除 ${symbol}`);
+                loadWatchlist();
+            } catch (error) {
+                console.error('Failed to delete:', error);
+                showToast('删除失败', 'error');
+            }
+        }
+        
+        // 编辑币种
+        function editSymbol(symbol) {
+            const item = watchlistData.find(w => w.symbol === symbol);
+            if (!item) return;
+            
+            document.getElementById('editSymbol').textContent = symbol;
+            document.getElementById('editSymbolValue').value = symbol;
+            document.getElementById('editTags').value = (item.tags || []).join(', ');
+            document.getElementById('editNote').value = item.note || '';
+            document.getElementById('editAlertHigh').value = item.alert_high || '';
+            document.getElementById('editAlertLow').value = item.alert_low || '';
+            
+            new bootstrap.Modal(document.getElementById('editModal')).show();
+        }
+        
+        // 保存编辑
+        async function saveEdit() {
+            const symbol = document.getElementById('editSymbolValue').value;
+            const tags = document.getElementById('editTags').value
+                .split(',').map(t => t.trim()).filter(t => t);
+            const note = document.getElementById('editNote').value;
+            const alertHigh = parseFloat(document.getElementById('editAlertHigh').value) || null;
+            const alertLow = parseFloat(document.getElementById('editAlertLow').value) || null;
+            
+            try {
+                await fetch(`/api/watchlist/${symbol}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tags, note, alert_high: alertHigh, alert_low: alertLow })
+                });
+                
+                showToast('保存成功');
+                bootstrap.Modal.getInstance(document.getElementById('editModal')).hide();
+                loadWatchlist();
+                
+            } catch (error) {
+                console.error('Failed to save:', error);
+                showToast('保存失败', 'error');
+            }
+        }
+        
+        // 查看详情
+        function viewDetail(symbol) {
+            window.location.href = `/coin/${symbol}`;
+        }
+        
+        // 导出自选列表
+        async function exportWatchlist() {
+            try {
+                window.open('/api/export/watchlist?format=csv', '_blank');
+            } catch (error) {
+                showToast('导出失败', 'error');
+            }
+        }
+        
+        // 批量删除
+        async function bulkDelete() {
+            const selected = document.querySelectorAll('.row-checkbox:checked');
+            const symbols = Array.from(selected).map(cb => 
+                cb.closest('tr').dataset.symbol
+            );
+            
+            if (!confirm(`确定要删除选中的 ${symbols.length} 个币种吗？`)) {
+                return;
+            }
+            
+            try {
+                for (const symbol of symbols) {
+                    await fetch(`/api/watchlist/${symbol}`, { method: 'DELETE' });
+                }
+                showToast(`已删除 ${symbols.length} 个币种`);
+                loadWatchlist();
+            } catch (error) {
+                showToast('批量删除失败', 'error');
+            }
+        }
+        
+        // 批量添加标签
+        async function bulkAddTag() {
+            const tag = prompt('请输入要添加的标签:');
+            if (!tag) return;
+            
+            const selected = document.querySelectorAll('.row-checkbox:checked');
+            const symbols = Array.from(selected).map(cb => 
+                cb.closest('tr').dataset.symbol
+            );
+            
+            try {
+                for (const symbol of symbols) {
+                    const item = watchlistData.find(w => w.symbol === symbol);
+                    const tags = [...new Set([...(item.tags || []), tag])];
+                    
+                    await fetch(`/api/watchlist/${symbol}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ tags })
+                    });
+                }
+                showToast(`已为 ${symbols.length} 个币种添加标签`);
+                loadWatchlist();
+            } catch (error) {
+                showToast('批量添加标签失败', 'error');
+            }
+        }
+        
+        // 排序
+        document.querySelectorAll('.sortable').forEach(th => {
+            th.addEventListener('click', function() {
+                const field = this.dataset.sort;
+                if (currentSort.field === field) {
+                    currentSort.direction = currentSort.direction === 'asc' ? 'desc' : 'asc';
+                } else {
+                    currentSort.field = field;
+                    currentSort.direction = 'desc';
+                }
+                
+                // 更新排序指示器
+                document.querySelectorAll('.sortable').forEach(el => {
+                    el.classList.remove('asc', 'desc');
+                });
+                this.classList.add(currentSort.direction);
+                
+                renderWatchlist();
+            });
+        });
+        
+        // 筛选
+        document.getElementById('filterTag').addEventListener('change', function() {
+            const tag = this.value;
+            if (tag) {
+                const filtered = watchlistData.filter(item => 
+                    (item.tags || []).includes(tag)
+                );
+                const original = watchlistData;
+                watchlistData = filtered;
+                renderWatchlist();
+                watchlistData = original;
+            } else {
+                renderWatchlist();
+            }
+        });
+        
+        // 搜索事件
+        document.getElementById('searchInput').addEventListener('input', function() {
+            searchSymbols(this.value, document.getElementById('searchResults'));
+        });
+        
+        document.getElementById('modalSearchInput').addEventListener('input', function() {
+            searchSymbols(this.value, document.getElementById('modalSearchResults'));
+        });
+        
+        // 点击外部关闭搜索结果
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.search-container')) {
+                document.querySelectorAll('.search-results').forEach(el => {
+                    el.classList.remove('show');
+                });
+            }
+        });
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            loadWatchlist();
+            
+            // 每分钟刷新价格
+            setInterval(loadWatchlist, 60000);
+        });
+    </script>
+</body>
+</html>

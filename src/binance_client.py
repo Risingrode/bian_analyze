@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 import time
 from collections import deque
@@ -24,6 +25,11 @@ from data_cache import DataCache
 # WebSocket客户端（可选）
 # 注意：spot_ws模块已移除，WebSocket功能需要时可重新实现
 AsyncSpotWSClient = None
+
+
+# Environment variable names for API credentials
+ENV_API_KEY = "BINANCE_API_KEY"
+ENV_API_SECRET = "BINANCE_API_SECRET"
 
 
 class TokenBucket:
@@ -103,9 +109,18 @@ class BinanceDataCollector:
         
         注意：币安的市场数据API是完全免费和公开的，不需要API密钥
         只有交易、账户查询等功能才需要密钥
+        
+        环境变量优先级（安全最佳实践）:
+            - BINANCE_API_KEY: API密钥环境变量
+            - BINANCE_API_SECRET: API密钥环境变量
+            环境变量优先于传入的参数值
         """
+        # 环境变量优先级（安全考虑）
+        resolved_api_key = os.environ.get(ENV_API_KEY) or api_key or ''
+        resolved_api_secret = os.environ.get(ENV_API_SECRET) or api_secret or ''
+        
         # 市场数据不需要密钥，传入None或空字符串都可以
-        self.client = Client(api_key or '', api_secret or '', requests_params={'timeout': 10})
+        self.client = Client(resolved_api_key, resolved_api_secret, requests_params={'timeout': 10})
         self.redis = redis_client
         self.db = db
         # self.twm = None  # ThreadedWebsocketManager 已弃用
@@ -421,7 +436,7 @@ class BinanceDataCollector:
             if timestamp > 0:
                 dt = datetime.fromtimestamp(timestamp / 1000)
                 return dt.strftime('%Y-%m-%d %H:%M')
-        except:
+        except (ValueError, OSError, OverflowError):
             pass
         return datetime.now().strftime('%Y-%m-%d %H:%M')
     

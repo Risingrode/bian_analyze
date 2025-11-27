@@ -2,10 +2,15 @@
 Centralized configuration loader with caching and auto-reload support.
 Reduces redundant disk I/O and provides helpful error messages when the
 configuration file is missing or malformed.
+
+Supports environment variable overrides with the following patterns:
+- BIAN_<SECTION>__<KEY> for nested config (e.g., BIAN_BINANCE__API_KEY)
+- Environment variables take priority over YAML config values
 """
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -14,12 +19,88 @@ from typing import Any, Dict, Optional
 import yaml
 
 
+# Environment variable prefix for config overrides
+ENV_PREFIX = "BIAN_"
+
+
 class ConfigManagerError(RuntimeError):
     """Base exception for configuration related issues."""
 
 
 class ConfigNotFoundError(ConfigManagerError):
     """Raised when the configuration file does not exist."""
+
+
+def _apply_env_overrides(config: Dict[str, Any], prefix: str = ENV_PREFIX) -> Dict[str, Any]:
+    """
+    Apply environment variable overrides to the config dictionary.
+    
+    Environment variable format: BIAN_<SECTION>__<KEY>=<VALUE>
+    - Double underscore (__) denotes nested keys
+    - Single underscore in key names is preserved
+    
+    Examples:
+        BIAN_BINANCE__API_KEY=xxx -> config['binance']['api_key'] = 'xxx'
+        BIAN_REDIS__HOST=localhost -> config['redis']['host'] = 'localhost'
+        BIAN_DEBUG=true -> config['debug'] = True
+    """
+    for key, value in os.environ.items():
+        if not key.startswith(prefix):
+            continue
+        
+        # Remove prefix and split by double underscore for nesting
+        config_path = key[len(prefix):].lower().split('__')
+        
+        # Convert value types
+        parsed_value = _parse_env_value(value)
+        
+        # Navigate/create nested structure
+        current = config
+        for i, part in enumerate(config_path[:-1]):
+            if part not in current:
+                current[part] = {}
+            elif not isinstance(current[part], dict):
+                # Can't nest into non-dict, skip this override
+                break
+            current = current[part]
+        else:
+            # Set the final value
+            final_key = config_path[-1]
+            current[final_key] = parsed_value
+    
+    return config
+
+
+def _parse_env_value(value: str) -> Any:
+    """
+    Parse environment variable string to appropriate Python type.
+    
+    Supports: bool, int, float, lists (comma-separated), and strings
+    """
+    # Handle boolean
+    if value.lower() in ('true', 'yes', '1', 'on'):
+        return True
+    if value.lower() in ('false', 'no', '0', 'off'):
+        return False
+    
+    # Handle None/null
+    if value.lower() in ('none', 'null', ''):
+        return None
+    
+    # Handle numeric types
+    try:
+        if '.' in value:
+            return float(value)
+        return int(value)
+    except ValueError:
+        pass
+    
+    # Handle comma-separated lists
+    if ',' in value and not value.startswith(('[', '{')):
+        return [item.strip() for item in value.split(',')]
+    
+    # Return as string
+    return value
 
 
 class ConfigManager:
@@ -102,6 +183,10 @@ class ConfigManager:
             raise ConfigManagerError(f"配置文件解析失败: {self._path}") from exc
 
         self._last_mtime = self._path.stat().st_mtime
+        
+        # Apply environment variable overrides (env vars take priority)
+        data = _apply_env_overrides(data)
+        
         return data
 
 

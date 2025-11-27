@@ -105,12 +105,12 @@
     - **Property 21: 合约交易建议生成**
     - **Validates: Requirements 9.5**
 
-- [ ] 7. 实现大盘监控服务
-  - [ ] 7.1 创建 MarketOverviewService 核心类
+- [x] 7. 实现大盘监控服务
+  - [x] 7.1 创建 MarketOverviewService 核心类
     - 创建 `src/market_overview_service.py`
     - 实现 get_overview 方法聚合所有大盘数据
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_
-  - [ ] 7.2 实现 BTC/ETH 状态获取
+  - [x] 7.2 实现 BTC/ETH 状态获取
     - 实现 get_btc_status、get_eth_status 方法
     - 返回价格、涨跌幅、趋势、资金费率
     - _Requirements: 10.1, 10.5_
@@ -118,28 +118,28 @@
     - **Property 22: 大盘BTC/ETH数据**
     - **Property 26: BTC资金费率数据**
     - **Validates: Requirements 10.1, 10.5**
-  - [ ] 7.4 实现市场情绪计算
+  - [x] 7.4 实现市场情绪计算
     - 实现 get_market_sentiment 方法
     - 计算恐惧贪婪指数和情绪标签
     - _Requirements: 10.2_
   - [ ]* 7.5 编写市场情绪属性测试
     - **Property 23: 市场情绪数据**
     - **Validates: Requirements 10.2**
-  - [ ] 7.6 实现市场统计
+  - [x] 7.6 实现市场统计
     - 实现 get_market_stats 方法
     - 统计上涨下跌币种数量和比例
     - _Requirements: 10.3_
   - [ ]* 7.7 编写市场统计属性测试
     - **Property 24: 市场统计数据**
     - **Validates: Requirements 10.3**
-  - [ ] 7.8 实现合约市场统计
+  - [x] 7.8 实现合约市场统计
     - 实现 get_futures_market_stats 方法
     - 统计总持仓量和24小时变化
     - _Requirements: 10.4_
   - [ ]* 7.9 编写合约市场统计属性测试
     - **Property 25: 合约市场统计**
     - **Validates: Requirements 10.4**
-  - [ ] 7.10 实现大盘波动警示
+  - [x] 7.10 实现大盘波动警示
     - 实现 check_market_volatility 方法
     - BTC涨跌幅超过10%时生成警示
     - _Requirements: 10.6_
@@ -150,36 +150,36 @@
 - [ ] 8. Checkpoint - 确保所有测试通过
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 9. 实现潜力币发现优化
-  - [ ] 9.1 优化评分引擎多维度评分
+- [x] 9. 实现潜力币发现优化
+  - [x] 9.1 优化评分引擎多维度评分
     - 修改 `src/advanced_scoring.py`
     - 确保评分结果包含所有维度分数
     - _Requirements: 6.1_
   - [ ]* 9.2 编写评分多维度属性测试
     - **Property 11: 潜力评分多维度**
     - **Validates: Requirements 6.1**
-  - [ ] 9.3 实现交易建议生成
+  - [x] 9.3 实现交易建议生成
     - 在 OpportunityFinder 中增强交易建议
     - 包含入场点、止损点、目标价
     - _Requirements: 6.2_
   - [ ]* 9.4 编写交易建议属性测试
     - **Property 12: 交易建议完整性**
     - **Validates: Requirements 6.2**
-  - [ ] 9.5 优化支撑阻力位识别
+  - [x] 9.5 优化支撑阻力位识别
     - 确保分析结果包含 support_levels 和 resistance_levels
     - _Requirements: 6.3_
   - [ ]* 9.6 编写支撑阻力位属性测试
     - **Property 13: 支撑阻力位识别**
     - **Validates: Requirements 6.3**
-  - [ ] 9.7 实现风险评估增强
+  - [x] 9.7 实现风险评估增强
     - 添加最大回撤风险和波动率风险计算
     - _Requirements: 6.4_
   - [ ]* 9.8 编写风险评估属性测试
     - **Property 14: 风险评估完整性**
     - **Validates: Requirements 6.4**
 
-- [ ] 10. 实现数据导出服务
-  - [ ] 10.1 创建 ExportService 核心类
+- [x] 10. 实现数据导出服务
+  - [x] 10.1 创建 ExportService 核心类
     - 创建 `src/export_service.py`
     - 实现 export_ranking、export_alerts、export_watchlist 方法
     - 支持 CSV 和 JSON 格式
@@ -189,8 +189,8 @@
     - **Property 16: 导出数据完整性**
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
-- [ ] 11. 实现 WebSocket 实时数据服务
-  - [ ] 11.1 创建 RealtimeService 核心类
+- [x] 11. 实现 WebSocket 实时数据服务
+  - [x] 11.1 创建 RealtimeService 核心类
     - 创建 `src/ws/realtime_service.py`
     - 实现 connect、disconnect、subscribe、unsubscribe 方法
     - 实现自动重连机制
@@ -200,56 +200,56 @@
     - **Property 10: 订阅过滤正确性**
     - **Validates: Requirements 5.3, 5.4**
 
-- [ ] 12. 实现 API 端点
-  - [ ] 12.1 添加自选列表 API
+- [x] 12. 实现 API 端点
+  - [x] 12.1 添加自选列表 API
     - GET /api/watchlist - 获取自选列表
     - POST /api/watchlist - 添加自选
     - DELETE /api/watchlist/<symbol> - 删除自选
     - _Requirements: 1.1, 1.2, 1.4_
-  - [ ] 12.2 添加筛选 API
+  - [x] 12.2 添加筛选 API
     - POST /api/filter - 执行筛选
     - GET /api/filter/presets - 获取预设列表
     - POST /api/filter/presets - 保存预设
     - DELETE /api/filter/presets/<id> - 删除预设
     - _Requirements: 2.1, 2.3, 2.4_
-  - [ ] 12.3 添加报警 API
+  - [x] 12.3 添加报警 API
     - GET /api/alerts/rules - 获取报警规则
     - POST /api/alerts/rules - 创建报警规则
     - PUT /api/alerts/rules/<id> - 更新报警规则
     - DELETE /api/alerts/rules/<id> - 删除报警规则
     - GET /api/alerts/history - 获取报警历史
     - _Requirements: 3.1, 3.4_
-  - [ ] 12.4 添加合约数据 API
+  - [x] 12.4 添加合约数据 API
     - GET /api/futures/<symbol> - 获取合约数据
     - GET /api/futures/filter - 合约筛选
     - _Requirements: 9.1, 9.4_
-  - [ ] 12.5 添加大盘数据 API
+  - [x] 12.5 添加大盘数据 API
     - GET /api/market/overview - 获取大盘概览
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
-  - [ ] 12.6 添加导出 API
+  - [x] 12.6 添加导出 API
     - GET /api/export/ranking - 导出排行榜
     - GET /api/export/alerts - 导出报警历史
     - GET /api/export/watchlist - 导出自选列表
     - _Requirements: 8.1, 8.2, 8.3_
 
-- [ ] 13. 实现前端界面
-  - [ ] 13.1 创建大盘情况组件
+- [x] 13. 实现前端界面
+  - [x] 13.1 创建大盘情况组件
     - 在仪表盘顶部添加大盘情况栏目
     - 显示 BTC/ETH 价格、市场情绪、涨跌统计
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7_
-  - [ ] 13.2 创建自选列表页面
+  - [x] 13.2 创建自选列表页面
     - 创建自选列表管理界面
     - 支持添加、删除、查看自选币种
     - _Requirements: 1.1, 1.2, 1.4_
-  - [ ] 13.3 创建智能筛选界面
+  - [x] 13.3 创建智能筛选界面
     - 创建筛选条件配置面板
     - 支持预设保存和加载
     - _Requirements: 2.1, 2.3, 2.4_
-  - [ ] 13.4 创建报警管理界面
+  - [x] 13.4 创建报警管理界面
     - 创建报警规则配置页面
     - 创建报警历史查看页面
     - _Requirements: 3.1, 3.4_
-  - [ ] 13.5 优化移动端适配
+  - [x] 13.5 优化移动端适配
     - 添加响应式样式
     - 优化触摸操作体验
     - _Requirements: 7.1, 7.2, 7.3_

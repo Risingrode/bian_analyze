@@ -1,0 +1,768 @@
+{% extends "base.html" if base_template else "" %}
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大盘概览 - 加密货币分析平台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-dark: #0d1117;
+            --bg-card: #161b22;
+            --border-color: #30363d;
+            --text-primary: #c9d1d9;
+            --text-secondary: #8b949e;
+            --accent-green: #3fb950;
+            --accent-red: #f85149;
+            --accent-yellow: #d29922;
+            --accent-blue: #58a6ff;
+        }
+        
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        .navbar {
+            background-color: var(--bg-card);
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+        }
+        
+        .card-header {
+            background-color: transparent;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+        }
+        
+        /* 主要指标卡片 */
+        .metric-card {
+            background: linear-gradient(145deg, var(--bg-card), #1a2029);
+            border-radius: 16px;
+            padding: 1.5rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+        
+        .metric-value {
+            font-size: 2rem;
+            font-weight: 700;
+        }
+        
+        .metric-label {
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .metric-change {
+            font-size: 1rem;
+            font-weight: 500;
+        }
+        
+        .positive { color: var(--accent-green); }
+        .negative { color: var(--accent-red); }
+        .neutral { color: var(--text-secondary); }
+        
+        /* BTC/ETH 状态卡片 */
+        .crypto-status-card {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .crypto-status-card.btc {
+            background: linear-gradient(135deg, #f7931a20, transparent);
+        }
+        
+        .crypto-status-card.eth {
+            background: linear-gradient(135deg, #627eea20, transparent);
+        }
+        
+        .crypto-icon {
+            font-size: 3rem;
+            opacity: 0.8;
+        }
+        
+        .crypto-icon.btc { color: #f7931a; }
+        .crypto-icon.eth { color: #627eea; }
+        
+        /* 情绪指标 */
+        .sentiment-gauge {
+            width: 200px;
+            height: 100px;
+            margin: 0 auto;
+            position: relative;
+        }
+        
+        .sentiment-meter {
+            width: 100%;
+            height: 20px;
+            background: linear-gradient(to right, 
+                var(--accent-red) 0%, 
+                var(--accent-yellow) 50%, 
+                var(--accent-green) 100%);
+            border-radius: 10px;
+            position: relative;
+        }
+        
+        .sentiment-pointer {
+            position: absolute;
+            top: -5px;
+            width: 4px;
+            height: 30px;
+            background: white;
+            border-radius: 2px;
+            transition: left 0.5s ease;
+        }
+        
+        .sentiment-label {
+            font-size: 1.5rem;
+            font-weight: 700;
+            text-align: center;
+            margin-top: 1rem;
+        }
+        
+        /* 市场统计 */
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+        }
+        
+        .stat-item {
+            text-align: center;
+            padding: 1rem;
+            background: rgba(255,255,255,0.03);
+            border-radius: 8px;
+        }
+        
+        .stat-value {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+        
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+        
+        /* 波动预警 */
+        .alert-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+        
+        .alert-badge.high {
+            background: rgba(248, 81, 73, 0.2);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red);
+        }
+        
+        .alert-badge.medium {
+            background: rgba(210, 153, 34, 0.2);
+            color: var(--accent-yellow);
+            border: 1px solid var(--accent-yellow);
+        }
+        
+        .alert-badge.low {
+            background: rgba(63, 185, 80, 0.2);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+        
+        /* 趋势指示器 */
+        .trend-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .trend-arrow {
+            font-size: 1.25rem;
+        }
+        
+        /* 加载动画 */
+        .loading-spinner {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 200px;
+        }
+        
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        /* 刷新按钮 */
+        .refresh-btn {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .refresh-btn:hover {
+            border-color: var(--accent-blue);
+            color: var(--accent-blue);
+        }
+        
+        .refresh-btn.refreshing i {
+            animation: spin 1s linear infinite;
+        }
+        
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .metric-value {
+                font-size: 1.5rem;
+            }
+            
+            .stat-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-chart-line me-2"></i>
+                加密货币分析平台
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav">
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/market-overview">大盘概览</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/ranking">排行榜</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/watchlist">自选列表</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/alerts">预警管理</a>
+                    </li>
+                </ul>
+            </div>
+            <button class="refresh-btn" onclick="refreshData()" id="refreshBtn">
+                <i class="fas fa-sync-alt me-1"></i> 刷新
+            </button>
+        </div>
+    </nav>
+
+    <div class="container-fluid py-4">
+        <!-- 页面标题 -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h4 class="mb-0">
+                <i class="fas fa-globe me-2"></i>
+                大盘概览
+            </h4>
+            <small class="text-secondary" id="updateTime">最后更新: --</small>
+        </div>
+
+        <!-- 主要加密货币状态 -->
+        <div class="row g-4 mb-4">
+            <!-- BTC 状态 -->
+            <div class="col-md-6">
+                <div class="card crypto-status-card btc h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="fab fa-bitcoin crypto-icon btc me-3"></i>
+                                    <div>
+                                        <h5 class="mb-0">Bitcoin (BTC)</h5>
+                                        <small class="text-secondary">市场风向标</small>
+                                    </div>
+                                </div>
+                                <div class="metric-value" id="btcPrice">$--</div>
+                                <div class="trend-indicator mt-2">
+                                    <span class="trend-arrow" id="btcTrendIcon">--</span>
+                                    <span id="btcChange" class="metric-change">--%</span>
+                                    <span class="text-secondary ms-2">24h</span>
+                                </div>
+                            </div>
+                            <div class="text-end">
+                                <div class="mb-2">
+                                    <small class="text-secondary">趋势</small>
+                                    <div id="btcTrend" class="fw-bold">--</div>
+                                </div>
+                                <div>
+                                    <small class="text-secondary">主导地位</small>
+                                    <div id="btcDominance" class="fw-bold">--%</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row mt-3 pt-3 border-top border-secondary">
+                            <div class="col-4">
+                                <small class="text-secondary">24h高</small>
+                                <div id="btcHigh">$--</div>
+                            </div>
+                            <div class="col-4">
+                                <small class="text-secondary">24h低</small>
+                                <div id="btcLow">$--</div>
+                            </div>
+                            <div class="col-4">
+                                <small class="text-secondary">成交量</small>
+                                <div id="btcVolume">$--</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ETH 状态 -->
+            <div class="col-md-6">
+                <div class="card crypto-status-card eth h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="fab fa-ethereum crypto-icon eth me-3"></i>
+                                    <div>
+                                        <h5 class="mb-0">Ethereum (ETH)</h5>
+                                        <small class="text-secondary">DeFi基础设施</small>
+                                    </div>
+                                </div>
+                                <div class="metric-value" id="ethPrice">$--</div>
+                                <div class="trend-indicator mt-2">
+                                    <span class="trend-arrow" id="ethTrendIcon">--</span>
+                                    <span id="ethChange" class="metric-change">--%</span>
+                                    <span class="text-secondary ms-2">24h</span>
+                                </div>
+                            </div>
+                            <div class="text-end">
+                                <div class="mb-2">
+                                    <small class="text-secondary">趋势</small>
+                                    <div id="ethTrend" class="fw-bold">--</div>
+                                </div>
+                                <div>
+                                    <small class="text-secondary">ETH/BTC</small>
+                                    <div id="ethBtcRatio" class="fw-bold">--</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row mt-3 pt-3 border-top border-secondary">
+                            <div class="col-4">
+                                <small class="text-secondary">24h高</small>
+                                <div id="ethHigh">$--</div>
+                            </div>
+                            <div class="col-4">
+                                <small class="text-secondary">24h低</small>
+                                <div id="ethLow">$--</div>
+                            </div>
+                            <div class="col-4">
+                                <small class="text-secondary">成交量</small>
+                                <div id="ethVolume">$--</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 市场情绪和统计 -->
+        <div class="row g-4 mb-4">
+            <!-- 市场情绪 -->
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-header">
+                        <i class="fas fa-brain me-2"></i>
+                        市场情绪
+                    </div>
+                    <div class="card-body text-center">
+                        <div class="sentiment-gauge mb-3">
+                            <div class="sentiment-meter">
+                                <div class="sentiment-pointer" id="sentimentPointer" style="left: 50%;"></div>
+                            </div>
+                            <div class="d-flex justify-content-between mt-1">
+                                <small class="text-danger">恐惧</small>
+                                <small class="text-warning">中性</small>
+                                <small class="text-success">贪婪</small>
+                            </div>
+                        </div>
+                        <div class="sentiment-label" id="sentimentLabel">--</div>
+                        <div class="mt-2">
+                            <span class="badge bg-secondary" id="sentimentScore">--</span>
+                        </div>
+                        <div class="mt-3 text-secondary small" id="sentimentDescription">
+                            正在加载市场情绪数据...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 市场统计 -->
+            <div class="col-md-8">
+                <div class="card h-100">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span><i class="fas fa-chart-bar me-2"></i>市场统计</span>
+                        <span class="alert-badge" id="volatilityBadge">
+                            <i class="fas fa-bolt"></i>
+                            <span id="volatilityLevel">--</span>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="stat-grid">
+                            <div class="stat-item">
+                                <div class="stat-value positive" id="upCount">--</div>
+                                <div class="stat-label">上涨</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value negative" id="downCount">--</div>
+                                <div class="stat-label">下跌</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value neutral" id="flatCount">--</div>
+                                <div class="stat-label">平盘</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value" id="avgChange">--%</div>
+                                <div class="stat-label">平均涨幅</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value positive" id="topGainer">--%</div>
+                                <div class="stat-label">最大涨幅</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value negative" id="topLoser">--%</div>
+                                <div class="stat-label">最大跌幅</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value" id="totalVolume">$--</div>
+                                <div class="stat-label">总成交额</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-value" id="avgVolatility">--%</div>
+                                <div class="stat-label">平均波动</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 合约市场数据 -->
+        <div class="row g-4 mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-exchange-alt me-2"></i>
+                        合约市场数据
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-3 col-6 mb-3">
+                                <div class="stat-item">
+                                    <div class="stat-value" id="futuresLongRatio">--%</div>
+                                    <div class="stat-label">多头比例</div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 col-6 mb-3">
+                                <div class="stat-item">
+                                    <div class="stat-value" id="futuresShortRatio">--%</div>
+                                    <div class="stat-label">空头比例</div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 col-6 mb-3">
+                                <div class="stat-item">
+                                    <div class="stat-value" id="futuresOI">$--</div>
+                                    <div class="stat-label">总持仓量</div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 col-6 mb-3">
+                                <div class="stat-item">
+                                    <div class="stat-value" id="avgFundingRate">--%</div>
+                                    <div class="stat-label">平均资金费率</div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- 多空比进度条 -->
+                        <div class="mt-3">
+                            <div class="d-flex justify-content-between mb-2">
+                                <span class="positive">多头</span>
+                                <span class="negative">空头</span>
+                            </div>
+                            <div class="progress" style="height: 24px; background: var(--accent-red);">
+                                <div class="progress-bar" id="longShortBar" role="progressbar" 
+                                     style="width: 50%; background: var(--accent-green);">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 波动预警 -->
+        <div class="row g-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span><i class="fas fa-exclamation-triangle me-2"></i>波动预警</span>
+                        <small class="text-secondary">异常波动币种</small>
+                    </div>
+                    <div class="card-body">
+                        <div id="volatilityAlerts" class="row g-3">
+                            <div class="col-12 text-center text-secondary">
+                                <p>暂无异常波动预警</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // 格式化数字
+        function formatNumber(num, decimals = 2) {
+            if (num === null || num === undefined) return '--';
+            return parseFloat(num).toLocaleString('en-US', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatVolume(num) {
+            if (!num) return '$--';
+            if (num >= 1e9) return '$' + (num / 1e9).toFixed(2) + 'B';
+            if (num >= 1e6) return '$' + (num / 1e6).toFixed(2) + 'M';
+            if (num >= 1e3) return '$' + (num / 1e3).toFixed(2) + 'K';
+            return '$' + num.toFixed(2);
+        }
+
+        function formatPercent(num) {
+            if (num === null || num === undefined) return '--%';
+            const sign = num >= 0 ? '+' : '';
+            return sign + num.toFixed(2) + '%';
+        }
+
+        function getChangeClass(change) {
+            if (change > 0) return 'positive';
+            if (change < 0) return 'negative';
+            return 'neutral';
+        }
+
+        function getTrendIcon(change) {
+            if (change > 0) return '<i class="fas fa-arrow-up positive"></i>';
+            if (change < 0) return '<i class="fas fa-arrow-down negative"></i>';
+            return '<i class="fas fa-minus neutral"></i>';
+        }
+
+        // 更新BTC状态
+        function updateBtcStatus(data) {
+            if (!data) return;
+            
+            document.getElementById('btcPrice').textContent = '$' + formatNumber(data.price);
+            document.getElementById('btcChange').textContent = formatPercent(data.change_24h);
+            document.getElementById('btcChange').className = 'metric-change ' + getChangeClass(data.change_24h);
+            document.getElementById('btcTrendIcon').innerHTML = getTrendIcon(data.change_24h);
+            document.getElementById('btcTrend').textContent = data.trend || '--';
+            document.getElementById('btcDominance').textContent = formatNumber(data.dominance) + '%';
+            document.getElementById('btcHigh').textContent = '$' + formatNumber(data.high_24h);
+            document.getElementById('btcLow').textContent = '$' + formatNumber(data.low_24h);
+            document.getElementById('btcVolume').textContent = formatVolume(data.volume_24h);
+        }
+
+        // 更新ETH状态
+        function updateEthStatus(data) {
+            if (!data) return;
+            
+            document.getElementById('ethPrice').textContent = '$' + formatNumber(data.price);
+            document.getElementById('ethChange').textContent = formatPercent(data.change_24h);
+            document.getElementById('ethChange').className = 'metric-change ' + getChangeClass(data.change_24h);
+            document.getElementById('ethTrendIcon').innerHTML = getTrendIcon(data.change_24h);
+            document.getElementById('ethTrend').textContent = data.trend || '--';
+            document.getElementById('ethBtcRatio').textContent = data.eth_btc_ratio ? data.eth_btc_ratio.toFixed(5) : '--';
+            document.getElementById('ethHigh').textContent = '$' + formatNumber(data.high_24h);
+            document.getElementById('ethLow').textContent = '$' + formatNumber(data.low_24h);
+            document.getElementById('ethVolume').textContent = formatVolume(data.volume_24h);
+        }
+
+        // 更新市场情绪
+        function updateSentiment(data) {
+            if (!data) return;
+            
+            const score = data.score || 50;
+            const pointer = document.getElementById('sentimentPointer');
+            pointer.style.left = score + '%';
+            
+            document.getElementById('sentimentLabel').textContent = data.sentiment || '中性';
+            document.getElementById('sentimentLabel').className = 'sentiment-label ' + getSentimentClass(score);
+            document.getElementById('sentimentScore').textContent = '得分: ' + score;
+            document.getElementById('sentimentDescription').textContent = data.description || '';
+        }
+
+        function getSentimentClass(score) {
+            if (score >= 70) return 'positive';
+            if (score <= 30) return 'negative';
+            return 'neutral';
+        }
+
+        // 更新市场统计
+        function updateMarketStats(data) {
+            if (!data) return;
+            
+            document.getElementById('upCount').textContent = data.up_count || 0;
+            document.getElementById('downCount').textContent = data.down_count || 0;
+            document.getElementById('flatCount').textContent = data.flat_count || 0;
+            
+            const avgChange = data.avg_change || 0;
+            document.getElementById('avgChange').textContent = formatPercent(avgChange);
+            document.getElementById('avgChange').className = 'stat-value ' + getChangeClass(avgChange);
+            
+            document.getElementById('topGainer').textContent = formatPercent(data.top_gainer);
+            document.getElementById('topLoser').textContent = formatPercent(data.top_loser);
+            document.getElementById('totalVolume').textContent = formatVolume(data.total_volume);
+            document.getElementById('avgVolatility').textContent = formatNumber(data.avg_volatility) + '%';
+            
+            // 波动等级
+            updateVolatilityBadge(data.volatility_level || 'low');
+        }
+
+        function updateVolatilityBadge(level) {
+            const badge = document.getElementById('volatilityBadge');
+            const text = document.getElementById('volatilityLevel');
+            
+            badge.className = 'alert-badge ' + level;
+            
+            const labels = {
+                'high': '高波动',
+                'medium': '中等波动',
+                'low': '低波动'
+            };
+            text.textContent = labels[level] || '未知';
+        }
+
+        // 更新合约数据
+        function updateFuturesData(data) {
+            if (!data) return;
+            
+            const longRatio = data.long_ratio || 50;
+            const shortRatio = data.short_ratio || 50;
+            
+            document.getElementById('futuresLongRatio').textContent = formatNumber(longRatio) + '%';
+            document.getElementById('futuresShortRatio').textContent = formatNumber(shortRatio) + '%';
+            document.getElementById('futuresOI').textContent = formatVolume(data.open_interest);
+            
+            const fundingRate = data.avg_funding_rate || 0;
+            document.getElementById('avgFundingRate').textContent = formatNumber(fundingRate, 4) + '%';
+            document.getElementById('avgFundingRate').className = 'stat-value ' + getChangeClass(fundingRate);
+            
+            // 多空比进度条
+            document.getElementById('longShortBar').style.width = longRatio + '%';
+        }
+
+        // 更新波动预警
+        function updateVolatilityAlerts(alerts) {
+            const container = document.getElementById('volatilityAlerts');
+            
+            if (!alerts || alerts.length === 0) {
+                container.innerHTML = '<div class="col-12 text-center text-secondary"><p>暂无异常波动预警</p></div>';
+                return;
+            }
+            
+            container.innerHTML = alerts.map(alert => `
+                <div class="col-md-4 col-sm-6">
+                    <div class="card bg-dark">
+                        <div class="card-body py-2">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>${alert.symbol}</strong>
+                                    <small class="text-secondary d-block">${alert.type || ''}</small>
+                                </div>
+                                <div class="text-end">
+                                    <span class="${getChangeClass(alert.change)}">${formatPercent(alert.change)}</span>
+                                    <small class="text-secondary d-block">${alert.time || ''}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 加载数据
+        async function loadOverviewData() {
+            try {
+                const response = await fetch('/api/market/overview');
+                if (!response.ok) throw new Error('Network response was not ok');
+                
+                const data = await response.json();
+                
+                updateBtcStatus(data.btc);
+                updateEthStatus(data.eth);
+                updateSentiment(data.sentiment);
+                updateMarketStats(data.stats);
+                updateFuturesData(data.futures);
+                updateVolatilityAlerts(data.volatility_alerts);
+                
+                document.getElementById('updateTime').textContent = 
+                    '最后更新: ' + new Date().toLocaleTimeString();
+                    
+            } catch (error) {
+                console.error('Failed to load overview data:', error);
+            }
+        }
+
+        // 刷新数据
+        async function refreshData() {
+            const btn = document.getElementById('refreshBtn');
+            btn.classList.add('refreshing');
+            
+            await loadOverviewData();
+            
+            setTimeout(() => {
+                btn.classList.remove('refreshing');
+            }, 500);
+        }
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            loadOverviewData();
+            
+            // 每30秒自动刷新
+            setInterval(loadOverviewData, 30000);
+        });
+    </script>
+</body>
+</html>

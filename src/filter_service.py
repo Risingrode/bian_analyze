@@ -383,4 +383,116 @@ class FilterService:
             return []
         
         return self.filter_coins(conditions, data_source)
-         
+    
+    # ==================== 合约筛选功能 ====================
+    
+    def filter_futures_coins(self, conditions: Dict[str, Any],
+                             futures_service=None,
+                             data_source: Optional[List[Dict]] = None) -> List[Dict]:
+        """
+        筛选合约币种
+        
+        支持按资金费率、持仓量、多空比等条件筛选
+        
+        Args:
+            conditions: 筛选条件
+            futures_service: FuturesService实例，用于获取合约数据
+            data_source: 可选的数据源
+            
+        Returns:
+            符合条件的合约币种列表
+        """
+        try:
+            # 验证条件
+            validated_conditions = self._validate_conditions(conditions)
+            
+            # 获取数据源
+            if data_source is not None:
+                coins = data_source
+            elif futures_service is not None:
+                # 从FuturesService获取合约数据
+                coins = self._get_futures_data_from_service(futures_service)
+            else:
+                self.logger.warning("未提供数据源或FuturesService")
+                return []
+            
+            if not coins:
+                self.logger.warning("没有可筛选的合约数据")
+                return []
+            
+            # 应用筛选条件
+            filtered = self._apply_futures_filters(coins, validated_conditions)
+            
+            self.logger.info(f"合约筛选完成: {len(filtered)}/{len(coins)} 个币种符合条件")
+            return filtered
+            
+        except Exception as e:
+            self.logger.error(f"合约筛选失败: {e}")
+            raise
+    
+    def _get_futures_data_from_service(self, futures_service, limit: int = 50) -> List[Dict]:
+        """
+        从FuturesService获取合约数据
+        
+        Args:
+            futures_service: FuturesService实例
+            limit: 获取数量限制
+            
+        Returns:
+            合约数据列表
+        """
+        try:
+            symbols = futures_service.get_all_futures_symbols()
+            data = []
+            
+            for symbol in symbols[:limit]:
+                futures_data = futures_service.get_futures_data(symbol)
+                if futures_data:
+                    data.append(futures_data)
+            
+            return data
+            
+        except Exception as e:
+            self.logger.error(f"获取合约数据失败: {e}")
+            return []
+    
+    def _apply_futures_filters(self, coins: List[Dict],
+                               conditions: Dict[str, Any]) -> List[Dict]:
+        """
+        应用合约筛选条件
+        
+        Args:
+            coins: 合约数据列表
+            conditions: 筛选条件
+            
+        Returns:
+            筛选后的合约列表
+        """
+        result = []
+        
+        for coin in coins:
+            if self._matches_futures_conditions(coin, conditions):
+                result.append(coin)
+        
+        return result
+    
+    def _matches_futures_conditions(self, coin: Dict, conditions: Dict[str, Any]) -> bool:
+        """
+        检查合约币种是否满足筛选条件
+        
+        Args:
+            coin: 合约币种数据
+            conditions: 筛选条件
+            
+        Returns:
+            是否满足所有条件
+        """
+        for key, value in conditions.items():
+            if value is None:
+                continue
+            
+            # 使用通用条件检查
+            if not self._check_single_condition(coin, key, value):
+                return False
+        
+        return True

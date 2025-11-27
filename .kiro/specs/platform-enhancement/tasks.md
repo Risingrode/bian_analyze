@@ -71,33 +71,33 @@
 - [ ] 5. Checkpoint - 确保所有测试通过
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. 实现合约数据服务
-  - [ ] 6.1 创建 FuturesService 核心类
+- [x] 6. 实现合约数据服务
+  - [x] 6.1 创建 FuturesService 核心类
     - 创建 `src/futures_service.py`
     - 实现 get_futures_data、get_funding_rate、get_open_interest、get_long_short_ratio 方法
     - _Requirements: 9.1_
   - [ ]* 6.2 编写合约数据属性测试
     - **Property 17: 合约数据完整性**
     - **Validates: Requirements 9.1**
-  - [ ] 6.3 实现资金费率异常检测
+  - [x] 6.3 实现资金费率异常检测
     - 资金费率超过±0.1%标记为异常
     - _Requirements: 9.2_
   - [ ]* 6.4 编写资金费率异常属性测试
     - **Property 18: 资金费率异常检测**
     - **Validates: Requirements 9.2**
-  - [ ] 6.5 实现持仓量变化计算
+  - [x] 6.5 实现持仓量变化计算
     - 计算24小时持仓量变化率
     - _Requirements: 9.3_
   - [ ]* 6.6 编写持仓量变化属性测试
     - **Property 19: 持仓量变化计算**
     - **Validates: Requirements 9.3**
-  - [ ] 6.7 实现合约筛选功能
+  - [x] 6.7 实现合约筛选功能
     - 在 FilterService 中添加合约筛选条件支持
     - _Requirements: 9.4_
   - [ ]* 6.8 编写合约筛选属性测试
     - **Property 20: 合约筛选条件支持**
     - **Validates: Requirements 9.4**
-  - [ ] 6.9 实现合约交易建议生成
+  - [x] 6.9 实现合约交易建议生成
     - 实现 generate_trade_suggestion 方法
     - 综合资金费率和多空比生成做多/做空/中性建议
     - _Requirements: 9.5_

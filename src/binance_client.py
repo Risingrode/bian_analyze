@@ -98,6 +98,9 @@ class SingleFlight:
 class BinanceDataCollector:
     """币安数据采集器"""
     
+    # 使用无地区限制的数据API端点
+    BASE_URL = "https://data-api.binance.vision"
+    
     def __init__(self, api_key: str = None, api_secret: str = None, redis_client: redis.Redis = None, db=None):
         """
         初始化币安客户端
@@ -110,41 +113,54 @@ class BinanceDataCollector:
         注意：币安的市场数据API是完全免费和公开的，不需要API密钥
         只有交易、账户查询等功能才需要密钥
         
-        环境变量优先级（安全最佳实践）:
-            - BINANCE_API_KEY: API密钥环境变量
-            - BINANCE_API_SECRET: API密钥环境变量
-            环境变量优先于传入的参数值
+        使用 data-api.binance.vision 端点，无地区限制
         """
+        # 首先初始化logger
+        self.logger = logging.getLogger(__name__)
+        
         # 环境变量优先级（安全考虑）
         resolved_api_key = os.environ.get(ENV_API_KEY) or api_key or ''
         resolved_api_secret = os.environ.get(ENV_API_SECRET) or api_secret or ''
         
-        # 市场数据不需要密钥，传入None或空字符串都可以
-        self.client = Client(resolved_api_key, resolved_api_secret, requests_params={'timeout': 10})
+        # 尝试使用官方客户端，失败则使用直接HTTP请求
+        self._use_direct_api = False
+        try:
+            self.client = Client(resolved_api_key, resolved_api_secret, requests_params={'timeout': 10})
+            # 测试连接
+            self.client.ping()
+        except Exception as e:
+            self.logger.warning(f"官方API不可用: {e}")
+            self.logger.info("🔄 切换到无限制数据API (data-api.binance.vision)")
+            self._use_direct_api = True
+            self.client = None
+        
         self.redis = redis_client
         self.db = db
-        # self.twm = None  # ThreadedWebsocketManager 已弃用
         self.spot_ws = None
         self._ws_streams: set[str] = set()
-        self.logger = logging.getLogger(__name__)
         self.websocket_callbacks = {}
         # 允许的K线周期（Binance 文档）
         self.VALID_INTERVALS = {
             '1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'
         }
-        # 调优底层 requests 连接池，减少 "Connection pool is full" 警告
-        try:
-            import requests
-            from requests.adapters import HTTPAdapter
-            sess = getattr(self.client, 'session', None)
-            if isinstance(sess, requests.Session):
-                adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64, max_retries=2)
-                sess.mount('https://', adapter)
-                sess.mount('http://', adapter)
-                sess.headers.update({'Connection': 'keep-alive'})
-                self.logger.info("已调优Binance Client连接池: maxsize=64")
-        except Exception as e:
-            self.logger.debug(f"连接池调优跳过: {e}")
+        
+        # 初始化HTTP客户端用于直接API调用
+        self._rest_client = httpx.Client(timeout=15.0, base_url=self.BASE_URL)
+        
+        # 调优底层 requests 连接池
+        if self.client:
+            try:
+                import requests
+                from requests.adapters import HTTPAdapter
+                sess = getattr(self.client, 'session', None)
+                if isinstance(sess, requests.Session):
+                    adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64, max_retries=2)
+                    sess.mount('https://', adapter)
+                    sess.mount('http://', adapter)
+                    sess.headers.update({'Connection': 'keep-alive'})
+                    self.logger.info("已调优Binance Client连接池: maxsize=64")
+            except Exception as e:
+                self.logger.debug(f"连接池调优跳过: {e}")
 
         # 本地/分布式缓存（按数据类型配置TTL）
         self.cache = DataCache(
@@ -162,12 +178,15 @@ class BinanceDataCollector:
         self._singleflight = SingleFlight()
         self._rest_semaphore = threading.Semaphore(6)  # 全局并发上限
         self._token_bucket = TokenBucket(rate_per_second=20, capacity=1200)  # weight 1200/min
-        self._rest_client = httpx.Client(
-            base_url="https://api.binance.com",
-            headers={"User-Agent": "BinanceAnalyzer/2.0"},
-            timeout=httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=5.0),
-            limits=httpx.Limits(max_keepalive_connections=20, max_connections=40),
-        )
+        # 注意：_rest_client 已在上面初始化，使用无地区限制的端点
+        # 如果未使用直接API模式，则重新初始化为官方端点
+        if not self._use_direct_api:
+            self._rest_client = httpx.Client(
+                base_url="https://api.binance.com",
+                headers={"User-Agent": "BinanceAnalyzer/2.0"},
+                timeout=httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=5.0),
+                limits=httpx.Limits(max_keepalive_connections=20, max_connections=40),
+            )
         self.max_retries = 3
         self.retry_delay = 0.25
 
@@ -178,10 +197,22 @@ class BinanceDataCollector:
             'rest_calls_last_minute': 0,
             'ws_subscriptions': 0,
         }
+    
+    def _api_get(self, endpoint: str, params: dict = None) -> dict:
+        """直接调用API（使用无地区限制的端点）"""
+        try:
+            resp = self._rest_client.get(endpoint, params=params)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            self.logger.error(f"API请求失败 {endpoint}: {e}")
+            raise
         
     def get_exchange_info(self) -> Dict:
         """获取交易所信息"""
         try:
+            if self._use_direct_api:
+                return self._api_get("/api/v3/exchangeInfo")
             return self.client.get_exchange_info()
         except Exception as e:
             self.logger.error(f"获取交易所信息失败: {e}")
@@ -190,10 +221,22 @@ class BinanceDataCollector:
     def get_all_tickers(self) -> List[Dict]:
         """获取所有交易对的价格"""
         try:
+            if self._use_direct_api:
+                return self._api_get("/api/v3/ticker/price")
             tickers = self.client.get_all_tickers()
             return tickers
         except Exception as e:
             self.logger.error(f"获取所有价格失败: {e}")
+            return []
+    
+    def get_ticker(self) -> List[Dict]:
+        """获取所有交易对的24小时行情"""
+        try:
+            if self._use_direct_api:
+                return self._api_get("/api/v3/ticker/24hr")
+            return self.client.get_ticker()
+        except Exception as e:
+            self.logger.error(f"获取24h行情失败: {e}")
             return []
     
     def get_top_volume_symbols(self, quote_asset: str = 'USDT', limit: int = 30, symbol_type: str = 'SPOT') -> List[str]:
@@ -210,7 +253,7 @@ class BinanceDataCollector:
         """
         try:
             # 获取24小时ticker数据
-            tickers = self.client.get_ticker()
+            tickers = self.get_ticker()
             
             # 过滤和排序
             filtered = []
@@ -657,12 +700,20 @@ class BinanceDataCollector:
                 return cached.copy()
 
             interval = self._normalize_interval(interval)
-            if start_time:
-                klines = self.client.get_historical_klines(
-                    symbol, interval, start_time.strftime("%d %b %Y %H:%M:%S"), limit=limit
-                )
+            
+            # 使用直接API或官方客户端
+            if self._use_direct_api:
+                params = {'symbol': symbol.upper(), 'interval': interval, 'limit': limit}
+                if start_time:
+                    params['startTime'] = int(start_time.timestamp() * 1000)
+                klines = self._api_get("/api/v3/klines", params)
             else:
-                klines = self.client.get_klines(symbol=symbol, interval=interval, limit=limit)
+                if start_time:
+                    klines = self.client.get_historical_klines(
+                        symbol, interval, start_time.strftime("%d %b %Y %H:%M:%S"), limit=limit
+                    )
+                else:
+                    klines = self.client.get_klines(symbol=symbol, interval=interval, limit=limit)
             
             # 转换为DataFrame
             df = pd.DataFrame(klines, columns=[
@@ -691,7 +742,11 @@ class BinanceDataCollector:
             if 'Invalid interval' in msg or 'code=-1120' in msg:
                 self.logger.warning(f"{symbol} 周期 {interval} 无效，回退 1h 重试")
                 try:
-                    klines = self.client.get_klines(symbol=symbol, interval='1h', limit=limit)
+                    if self._use_direct_api:
+                        params = {'symbol': symbol.upper(), 'interval': '1h', 'limit': limit}
+                        klines = self._api_get("/api/v3/klines", params)
+                    else:
+                        klines = self.client.get_klines(symbol=symbol, interval='1h', limit=limit)
                     df = pd.DataFrame(klines, columns=[
                         'timestamp', 'open', 'high', 'low', 'close', 'volume',
                         'close_time', 'quote_volume', 'trades', 'taker_buy_base',
@@ -714,6 +769,8 @@ class BinanceDataCollector:
     def get_order_book(self, symbol: str, limit: int = 100) -> Dict:
         """获取订单簿数据"""
         try:
+            if self._use_direct_api:
+                return self._api_get("/api/v3/depth", {'symbol': symbol.upper(), 'limit': limit})
             depth = self.client.get_order_book(symbol=symbol, limit=limit)
             return depth
         except Exception as e:
@@ -790,7 +847,11 @@ class BinanceDataCollector:
     
     def __del__(self):
         """析构函数，确保关闭连接"""
-        self.stop_all_sockets()
+        try:
+            self.stop_all_sockets()
+        except AttributeError:
+            # 如果对象未完全初始化，跳过清理
+            pass
 
     # ----------------- helpers -----------------
     def _normalize_interval(self, interval: Optional[str]) -> str:

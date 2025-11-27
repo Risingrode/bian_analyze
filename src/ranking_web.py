@@ -33,6 +33,8 @@ try:
 except ImportError:
     OPTIMIZED_ENGINE_AVAILABLE = False
 from light_alerts import LightAlertEngine
+# 演示模式支持
+from demo_data import DemoEngine, enable_demo_mode, is_demo_mode, generate_demo_ranking, generate_demo_announcements
 
 
 # Flask应用
@@ -529,8 +531,11 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
         logger.error(f"❌ 读取配置失败: {exc}")
         return
     except Exception as e:
-        logger.error(f"❌ 引擎初始化失败: {e}", exc_info=True)
-        return
+        logger.warning(f"⚠️ 引擎初始化失败: {e}")
+        logger.info("🎭 切换到演示模式...")
+        enable_demo_mode()
+        engine = DemoEngine()
+        logger.info("✅ 演示模式已启用 - 使用模拟数据")
     
     consecutive_errors = 0
     max_consecutive_errors = 5
@@ -546,14 +551,19 @@ def background_scan_loop(config_path: str, scan_interval: int = 300):
             
             logger.info(f"\n{'=' * 80}")
             logger.info(f"⏰ 开始扫描 #{system_status['total_scans']} - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-            if is_first_scan:
+            if is_demo_mode():
+                logger.info("🎭 演示模式 - 生成模拟数据")
+            elif is_first_scan:
                 logger.info("🎯 首次启动 - 将分批加载数据")
             logger.info(f"{'=' * 80}\n")
             
             # 获取币安公告
             try:
                 logger.info("📢 获取币安公告...")
-                announcements_data = engine.client.get_binance_announcements(limit=10)
+                if is_demo_mode():
+                    announcements_data = generate_demo_announcements(limit=10)
+                else:
+                    announcements_data = engine.client.get_binance_announcements(limit=10)
                 with data_lock:
                     announcements = announcements_data
                 logger.info(f"✓ 获取到 {len(announcements_data)} 条公告")

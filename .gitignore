@@ -1,61 +1,24 @@
-# Python
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
+*.pyc
 *.egg-info/
-.installed.cfg
-*.egg
-venv/
-ENV/
-env/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# 项目特定
-config/config.yaml
+.pytest_cache/
+.venv/
 .env
-*.log
+*.env
+# never commit credentials or large artifacts
+hf_token*
+*.safetensors
+*.bin
+*.pt
+# generated data / run outputs (see data/README.md and results/README.md)
+data/raw/
+data/processed/*.jsonl
+data/processed/manifest.json
+outputs/
+runs/
+results/smoke*/
 logs/
-data/*.csv
-data/*.db
-data/*.png
-data/*.json
-*.sqlite
-
-# 依赖标记
-.dependencies_installed
-
-# 临时文件
-*.tmp
-.DS_Store
-Thumbs.db
-
-# Redis
-dump.rdb
-
-# Jupyter Notebook
-.ipynb_checkpoints
-
-# 备份文件
-*.bak
-*.backup
-
+modal-out/
+wandb/
+# compiled native accelerator (built by scripts/build_native.sh)
+src/qwen4lab/_native/*.so

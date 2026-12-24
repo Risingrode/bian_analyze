@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qwen4lab"
+version = "0.1.0"
+description = "Verifiable-reward reasoning fine-tuning toolkit for Qwen4-35B-A3B (LoRA SFT + async GRPO)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = ["numpy", "pyyaml", "math-verify"]
+
+[project.optional-dependencies]
+eval = ["openai", "matplotlib"]                       # scripts/evaluate.py, plot_figures.py
+test = ["pytest", "openai", "ruff", "matplotlib"]
+# Heavy GPU-side dependencies are installed by scripts/lium_setup.sh, not here.
+train = ["trl>=1.20", "transformers>=5.27", "peft", "accelerate", "datasets", "xgrammar", "tiktoken", "openai"]  # not trl[vllm]: see lium_setup.sh
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# E9 (syntax/runtime errors) + F (pyflakes: undefined names, unused imports).
+# The pycodestyle style rules (E1-E7) are deliberately off: this codebase
+# uses compact one-liners and long lines by choice, and reformatting them
+# would be churn, not maintenance. Run: ruff check src tests scripts
+select = ["E9", "F"]

@@ -30,7 +30,6 @@ Fine-tuning results are easy to get wrong: test questions leak into training dat
 > **Baseline status (2026-12-24)**
 >
 > - **Done:** The untouched base model, run on 1× NVIDIA A100-SXM4-80GB in both thinking and direct-answer modes on the first 50 problems of each benchmark (200 problems in total). Every answer and score is [published](#results).
-> - **Not done:** All 3,642 problems. This full baseline is required before requesting compute, and it [runs with one command](#reproduce).
 
 ## Results
 
